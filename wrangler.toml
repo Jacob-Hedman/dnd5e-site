@@ -1,0 +1,18 @@
+# Cloudflare Pages configuration for the D&D 5e Codex (Pages project "dnd5e-codex").
+# Fully separate from the 3.5 Codex: its own project, its own D1, its own data.
+name = "dnd5e-codex"
+compatibility_date = "2026-07-01"
+pages_build_output_dir = "dist"
+
+# The 5e site's own database (characters later; for now the gate's one-time ticket nonces).
+# The deploy workflow finds (or creates) it and writes its real id over "local".
+# Never point this at codex-characters (the 3.5 database).
+[[d1_databases]]
+binding = "DB"
+database_name = "codex5e-characters"
+database_id = "local"
+migrations_dir = "migrations"
+
+# Readers arrive through the Codex gate (the 3.5 / 5e picker); see README.
+[vars]
+GATE_URL = "https://codex-gate-7b8.pages.dev"

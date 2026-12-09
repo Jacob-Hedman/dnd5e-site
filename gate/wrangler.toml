@@ -1,0 +1,11 @@
+# Cloudflare Pages configuration for the Codex gate (Pages project "codex-gate"): the shared sign-in
+# and the 3.5 / 5e picker. No content and no database. Deployed from this folder:
+#   cd gate && wrangler pages deploy public --project-name codex-gate
+# Secrets: SITE_PASSWORD and HANDOFF_SECRET (same values as dnd35-codex and dnd5e-codex), SESSION_SECRET (own).
+name = "codex-gate"
+compatibility_date = "2026-07-01"
+pages_build_output_dir = "public"
+
+[vars]
+SITE_35_URL = "https://dnd35-codex.pages.dev"
+SITE_5E_URL = "https://dnd5e-codex.pages.dev"

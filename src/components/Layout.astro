@@ -1,0 +1,45 @@
+---
+// The 5e Codex page frame. Started from the 3.5 Codex's Layout (dnd35-site @ 99ea360, one-time copy);
+// the section drawers and global search come back in M3, when there is 5e data to show.
+import '@fontsource-variable/schibsted-grotesk';
+import '@fontsource/ibm-plex-mono/400.css';
+import '@fontsource/ibm-plex-mono/500.css';
+import '@fontsource/ibm-plex-mono/600.css';
+import '../styles/global.css';
+
+interface Props {
+  title?: string;
+  description?: string;
+}
+const SITE = 'D&D 5e Codex';
+const { title = SITE, description = 'A searchable D&D 5th edition reference: classes, species, feats, spells, items and more.' } = Astro.props;
+const fullTitle = title === SITE ? title : `${title} · ${SITE}`;
+const gate = import.meta.env.PUBLIC_GATE_URL || 'https://codex-gate-7b8.pages.dev';
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <title>{fullTitle}</title>
+    <meta name="description" content={description} />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="theme-color" content="#000000" />
+  </head>
+  <body>
+    <a href="#main" class="skip">Skip to content</a>
+    <header class="hdr">
+      <a class="wordmark" href="/" aria-label="D&D 5e Codex, home"><span class="tri" aria-hidden="true"></span>Codex <small>D&amp;D 5e</small></a>
+      <div class="hdr-r"><a href={gate}>Switch edition</a></div>
+    </header>
+    <main id="main">
+      <slot />
+    </main>
+    <footer class="ftr">
+      <p>Build {__BUILD_NUMBER__} · {__BUILD_SHA__} · {__BUILD_TIME__}</p>
+      <form method="post" action="/__logout"><button type="submit">Sign out</button></form>
+    </footer>
+  </body>
+</html>

@@ -1,0 +1,23 @@
+# build output
+dist/
+.astro/
+
+# deps
+node_modules/
+
+# misc
+.DS_Store
+*.log
+
+# local secrets for `wrangler pages dev` (SITE_PASSWORD / SESSION_SECRET) — never commit
+.dev.vars
+.wrangler/
+
+# NOTE: src/data and public/data ARE committed in this standalone repo — they are
+# the exported content the site builds from. Refresh them with `npm run export`
+# (needs the dnd35.db database; see README).
+public/foundry/
+# the sheet math for the API, built by scripts/build-sheetcore.mjs
+functions/_lib/
+# the Codex entries for the API's D1 tables, built by scripts/build-codex-sql.mjs
+codex-sql/
