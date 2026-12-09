@@ -3,7 +3,8 @@
  * The Classic look (print5e-classic.css) restyles the same markup under body.st-classic.
  * The Codex look on paper: white, hard black rules, square corners, offset shadows, one black plate per
  * page and signal red only where it matters: the numbers you add to a d20.
- * Every page is 190 × 259 mm of content: that fits A4 and US Letter alike with 10 mm margins.
+ * A4 only: every page is 190 × 277 mm of content inside 10 mm margins. Colour on screen and in the PDF, but
+ * nothing depends on colour alone, so a greyscale print reads the same (shapes, outlines and words carry it).
  * ------------------------------------------------------------------ */
 
 :root {
@@ -11,7 +12,7 @@
   --sans: "Schibsted Grotesk Variable", "Schibsted Grotesk", "Helvetica Neue", Helvetica, Arial, sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
 }
-@page { margin: 10mm; }
+@page { size: A4; margin: 10mm; }
 * { box-sizing: border-box; }
 html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 body.pr-body { margin: 0; background: #d9d9d4; color: var(--ink); font: 8pt/1.3 var(--sans); }
@@ -35,8 +36,8 @@ body.pr-body { margin: 0; background: #d9d9d4; color: var(--ink); font: 8pt/1.3 
 .pr-go:not(:disabled):hover { background: var(--gold); color: #000; }
 .pr-hint { margin: 10px auto 0; max-width: 190mm; font: 11px var(--mono); color: #333; }
 .pr-pages { display: grid; justify-content: center; gap: 10mm; padding: 8mm 0 20mm; }
-.pg { position: relative; width: 190mm; height: 259mm; padding: 0; background: var(--paper); outline: 10mm solid var(--paper); box-shadow: 0 0 0 10mm var(--paper), 10mm 10mm 0 10mm #000; margin: 10mm; display: flex; flex-direction: column; gap: 2.6mm; overflow: hidden; }
-.pg.pg-2, .pg.pg-4 { height: auto; min-height: 259mm; }
+.pg { position: relative; width: 190mm; height: 277mm; padding: 0; background: var(--paper); outline: 10mm solid var(--paper); box-shadow: 0 0 0 10mm var(--paper), 10mm 10mm 0 10mm #000; margin: 10mm; display: flex; flex-direction: column; gap: 2.6mm; overflow: hidden; }
+.pg.pg-2, .pg.pg-4 { height: auto; min-height: 277mm; }
 
 @media print {
   body.pr-body { background: #fff; }
@@ -61,7 +62,8 @@ body.pr-body { margin: 0; background: #d9d9d4; color: var(--ink); font: 8pt/1.3 
 .pips { display: inline-flex; flex-wrap: wrap; gap: .9mm; }
 .pip { display: inline-block; width: 3.2mm; height: 3.2mm; border: .45mm solid var(--ink); border-radius: 50%; background: #fff; }
 .pip.sq { border-radius: 0; }
-.pip.is-x { border-color: var(--red-ink); }
+.pip.is-x { border-color: var(--red-ink); position: relative; }
+.pip.is-x::after { content: "×"; position: absolute; inset: 0; display: grid; place-items: center; font: 700 2.8mm/1 var(--mono); color: var(--red-ink); }
 .pip.dia { border-radius: 0; transform: rotate(45deg) scale(.85); }
 .pip.on { background: var(--ink); }
 .pip.is-pact { border-color: #2340ff; }
@@ -149,7 +151,7 @@ body.pr-body { margin: 0; background: #d9d9d4; color: var(--ink); font: 8pt/1.3 
 
 /* ---------------------------------------------------------------- page 1 body */
 .p1 { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: 61mm minmax(0, 1fr); gap: 3mm; }
-.p1-l { display: flex; flex-direction: column; gap: 1.7mm; min-height: 0; }
+.p1-l { display: flex; flex-direction: column; justify-content: space-between; gap: 1.7mm; min-height: 0; }
 .p1-r { display: flex; flex-direction: column; gap: 2.6mm; min-height: 0; margin-right: 1.6mm; }
 .ab { border: .6mm solid var(--ink); box-shadow: 1.2mm 1.2mm 0 var(--ink); margin-right: 1.2mm; }
 .ab-h { display: flex; align-items: center; gap: 1mm; padding: .5mm 1.4mm; background: #000; color: #fff; font: 800 7pt/1.2 var(--sans); text-transform: uppercase; letter-spacing: .05em; }
@@ -172,7 +174,7 @@ body.pr-body { margin: 0; background: #d9d9d4; color: var(--ink); font: 8pt/1.3 
 .sen h3 { font: 800 6.8pt var(--sans); text-transform: uppercase; letter-spacing: .05em; }
 .sen div { display: flex; align-items: center; gap: .8mm; font: 600 4.8pt/1.05 var(--mono); text-transform: uppercase; white-space: normal; }
 .sen .box { min-width: 7mm; height: 4.4mm; font-size: 8pt; }
-.p1-l .legend { margin-top: auto; }
+.p1-l .legend { margin-top: 0; }
 
 /* attacks */
 .at table { width: 100%; border-collapse: collapse; }
