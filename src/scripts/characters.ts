@@ -67,9 +67,9 @@ export function initCharacters() {
     if (trash.open) refreshTrash();
   });
 
-  const create = async (data: any) => {
+  const create = async (data: any, guide = false) => {
     const r = await api.create(data);
-    location.href = `/characters/sheet/?id=${r.id}`;
+    location.href = `/characters/sheet/?id=${r.id}${guide ? '&guide=1' : ''}`;
   };
 
   root.addEventListener('click', async (e) => {
@@ -79,14 +79,15 @@ export function initCharacters() {
         root,
         'New character',
         '<label class="cs-hf"><input name="name" autocomplete="off" /><span>Character name</span></label><label class="cs-hf"><input name="player" autocomplete="off" /><span>Player</span></label>' +
-          '<label class="cs-hf"><select name="ruleset"><option value="2024">2024 rules (Player’s Handbook 2024)</option><option value="2014">2014 rules (Player’s Handbook 2014)</option></select><span>Rules</span></label>',
+          '<label class="cs-hf"><select name="ruleset"><option value="2024">2024 rules (Player’s Handbook 2024)</option><option value="2014">2014 rules (Player’s Handbook 2014)</option></select><span>Rules</span></label>' +
+          '<label class="cs-hf"><select name="setup"><option value="guide">Setup wizard: class, species, background, skills and choices step by step</option><option value="blank">Blank sheet: fill it in myself</option></select><span>How to start</span></label>',
         'Create',
       );
       if (!v) return;
       const s = newSheet(v.ruleset === '2014' ? '2014' : '2024');
       s.header.name = v.name.trim();
       s.header.player = v.player.trim();
-      create(s).catch((err) => status(`Not created: ${err.message}`, true));
+      create(s, v.setup !== 'blank').catch((err) => status(`Not created: ${err.message}`, true));
       return;
     }
     const dup = t.closest<HTMLElement>('[data-dup]');
