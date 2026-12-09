@@ -303,7 +303,7 @@ for (const r of all('SELECT * FROM species ORDER BY name, ruleset')) {
     {
       sub: [parent ? `${parent.name} subrace` : null, r.size, r.speed ? `${r.speed} ft.` : null, bonuses.join(', ') || null].filter(Boolean).join(' · '),
       size: r.size,
-      type: parent ? 'Subrace / variant' : 'Species',
+      type: parent ? 'Subrace / variant' : 'Race',
       darkvision: r.darkvision ? `${r.darkvision} ft.` : 'None',
     },
   );

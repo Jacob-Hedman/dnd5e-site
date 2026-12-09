@@ -39,10 +39,11 @@ export interface ClassEntry {
   hp: number[];
 }
 export type Prof = 0 | 1 | 2; // none, proficient, expertise
-export interface Attack { name: string; ability: Ab | 'finesse' | 'spell'; prof: boolean; magic: number; misc: number; damage: string; type: string; addMod: boolean; notes: string }
+/** `extra`: extra damage on every hit, e.g. "2d6 fire" or "1d4 + 1 radiant" (an enchantment, a smite). */
+export interface Attack { name: string; ability: Ab | 'finesse' | 'spell'; prof: boolean; magic: number; misc: number; damage: string; type: string; addMod: boolean; notes: string; extra: string }
 export interface Spell { name: string; slug: string; level: number; cls: string; prepared: boolean; notes: string }
 /** A carried item. `mods` apply while it is worn or wielded (equipped), and attuned if it needs attunement (`attune`). */
-export interface Item { name: string; slug: string; kind: 'armor' | 'shield' | 'weapon' | 'gear' | 'magic'; qty: number; weight: number; equipped: boolean; ac: string; acBonus: number; attuned: boolean; attune: boolean; mods: EffMod[]; notes: string }
+export interface Item { name: string; slug: string; kind: 'armor' | 'shield' | 'weapon' | 'gear' | 'magic'; qty: number; weight: number; equipped: boolean; ac: string; acBonus: number; attuned: boolean; attune: boolean; mods: EffMod[]; notes: string; cost: string }
 export interface Feature { name: string; source: string; text: string; uses: string }
 export interface Talent extends Feature { slug: string }
 /**
@@ -176,7 +177,7 @@ export function normalize(raw: any): Sheet {
     },
     attacks: arr(r.attacks).map((x: any) => ({
       name: s(x?.name), ability: (['finesse', 'spell', ...ABILITIES] as string[]).includes(x?.ability) ? x.ability : 'str',
-      prof: x?.prof !== false, magic: n(x?.magic), misc: n(x?.misc), damage: s(x?.damage), type: s(x?.type), addMod: x?.addMod !== false, notes: s(x?.notes),
+      prof: x?.prof !== false, magic: n(x?.magic), misc: n(x?.misc), damage: s(x?.damage), type: s(x?.type), addMod: x?.addMod !== false, notes: s(x?.notes), extra: s(x?.extra),
     })),
     spells: arr(r.spells).map((x: any) => ({
       name: s(x?.name), slug: s(x?.slug), level: Math.max(0, Math.min(9, Math.trunc(n(x?.level)))), cls: s(x?.cls), prepared: !!x?.prepared, notes: s(x?.notes),
@@ -193,7 +194,7 @@ export function normalize(raw: any): Sheet {
     profs: { armor: s(r.profs?.armor), weapons: s(r.profs?.weapons), tools: s(r.profs?.tools), languages: s(r.profs?.languages) },
     inventory: arr(r.inventory).map((x: any) => ({
       name: s(x?.name), slug: s(x?.slug), kind: ['armor', 'shield', 'weapon', 'gear', 'magic'].includes(x?.kind) ? x.kind : 'gear',
-      qty: n(x?.qty, 1), weight: n(x?.weight), equipped: !!x?.equipped, ac: s(x?.ac), acBonus: n(x?.acBonus), attuned: !!x?.attuned, attune: !!x?.attune, mods: normMods(x?.mods), notes: s(x?.notes),
+      qty: n(x?.qty, 1), weight: n(x?.weight), equipped: !!x?.equipped, ac: s(x?.ac), acBonus: n(x?.acBonus), attuned: !!x?.attuned, attune: !!x?.attune, mods: normMods(x?.mods), notes: s(x?.notes), cost: s(x?.cost),
     })),
     money: { cp: n(r.money?.cp), sp: n(r.money?.sp), ep: n(r.money?.ep), gp: n(r.money?.gp), pp: n(r.money?.pp) },
     story: {
@@ -482,7 +483,8 @@ export function derive(sh: Sheet): Derived {
     const m = mods[a];
     const toHit = m + (x.prof ? pb : 0) + x.magic + x.misc + fb('attack');
     const add = (x.addMod ? m : 0) + x.magic + fb('damage');
-    const dmg = x.damage ? `${x.damage}${add ? ` ${add > 0 ? '+' : '−'} ${Math.abs(add)}` : ''}${x.type ? ` ${x.type}` : ''}` : '';
+    const main = x.damage ? `${x.damage}${add ? ` ${add > 0 ? '+' : '−'} ${Math.abs(add)}` : ''}${x.type ? ` ${x.type}` : ''}` : '';
+    const dmg = [main, x.extra.trim()].filter(Boolean).join(' + ');
     return { toHit, dmg };
   });
 
@@ -517,16 +519,16 @@ export const abOfName = (name: string): Ab | null => {
 };
 
 /** A weapon or armour entry from the Codex -> an inventory item (and, for a weapon, an attack). */
-export function itemFromCodex(e: { slug: string; name: string; category?: string; subcategory?: string | null; weight?: number | null; armor_class?: string | null; damage?: string | null; properties?: string | null }): { item: Item; attack: Attack | null } {
+export function itemFromCodex(e: { slug: string; name: string; category?: string; subcategory?: string | null; weight?: number | null; armor_class?: string | null; damage?: string | null; properties?: string | null; cost?: string | null }): { item: Item; attack: Attack | null } {
   const kind: Item['kind'] = e.category === 'armor' ? 'armor' : e.category === 'shield' ? 'shield' : e.category === 'weapon' ? 'weapon' : 'gear';
-  const item: Item = { name: e.name, slug: e.slug, kind, qty: 1, weight: Number(e.weight ?? 0) || 0, equipped: kind !== 'gear', ac: e.armor_class ?? '', acBonus: 0, attuned: false, attune: false, mods: [], notes: '' };
+  const item: Item = { name: e.name, slug: e.slug, kind, qty: 1, weight: Number(e.weight ?? 0) || 0, equipped: kind !== 'gear', ac: e.armor_class ?? '', acBonus: 0, attuned: false, attune: false, mods: [], notes: '', cost: e.cost ?? '' };
   if (kind !== 'weapon') return { item, attack: null };
   const props = e.properties ?? '';
   const ranged = /ranged/i.test(e.subcategory ?? '');
   const [dice, ...type] = (e.damage ?? '').split(/\s+/);
   const attack: Attack = {
     name: e.name, ability: /finesse/i.test(props) ? 'finesse' : ranged ? 'dex' : 'str', prof: true, magic: 0, misc: 0,
-    damage: dice ?? '', type: type.join(' '), addMod: true, notes: props,
+    damage: dice ?? '', type: type.join(' '), addMod: true, notes: props, extra: '',
   };
   return { item, attack };
 }
@@ -1026,7 +1028,7 @@ export function magicItemFromCodex(x: { slug: string; name: string; type?: strin
     const b = baseRow ? itemFromCodex(baseRow).attack : null;
     attack = b
       ? { ...b, name, magic: plus, notes: [`Base weapon: ${baseRow!.name}`, b.notes].filter(Boolean).join('. ') }
-      : { name, ability: 'str', prof: true, magic: plus, misc: 0, damage: '', type: '', addMod: true, notes: 'Set the damage dice and the ability (Finesse: Str or Dex).' };
+      : { name, ability: 'str', prof: true, magic: plus, misc: 0, damage: '', type: '', addMod: true, notes: 'Set the damage dice and the ability (Finesse: Str or Dex).', extra: '' };
   } else if (/ammunition/.test(n) && plus) add('damage', 'bonus', 0);
   if (/^(ring|cloak) of protection/.test(n)) add('ac', 'bonus', 1), add('save:all', 'bonus', 1);
   if (/^bracers of defense/.test(n)) add('ac', 'bonus', 2);
@@ -1054,7 +1056,7 @@ export function magicItemFromCodex(x: { slug: string; name: string; type?: strin
   }
   const attune = !!x.attunement;
   const item: Item = {
-    name, slug: x.slug, kind, qty: 1, weight: Number(baseRow?.weight ?? 0) || 0, equipped: true, ac: baseAc, acBonus, attuned: false, attune, mods,
+    name, slug: x.slug, kind, qty: 1, weight: Number(baseRow?.weight ?? 0) || 0, equipped: true, ac: baseAc, acBonus, attuned: false, attune, mods, cost: '',
     notes: [x.rarity, attune && `requires attunement${x.attunement && x.attunement !== 'requires attunement' ? ` ${x.attunement}` : ''}`].filter(Boolean).join(', '),
   };
   return { item, attack };

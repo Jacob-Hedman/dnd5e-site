@@ -9,13 +9,14 @@
 //   data-f="path" data-t="num|text|bool|onum"   an input bound to a sheet field ("abilities.str.base")
 //   data-o="path" [data-sg]                     a computed value from derive() (data-sg: shown signed)
 //   data-dyn="name"                              a block redrawn when what it shows changes
+import { highlightRules } from '../lib/rules-core';
 import {
   ABILITIES, AB_NAME, SKILLS, SKILL_BY_NAME, normalize, derive, signed, itemFromCodex,
   planLevel, applyLevel, splitOptions, backgroundSkills, SPECIES_SKIP, removeLevel, featAbility, prereqProblems, speciesBonuses, setGrant, spellLimits, resources, restResources, granted, fxFor, fxKeys, magicItemFromCodex,
   type Sheet, type Derived, type Effect, type EffMod, type Item, type Attack, type Ab, type Grant, type RClass, type RSub,
 } from '../lib/sheet5e';
 import { gi } from '../lib/gameicons';
-import { api, ask, esc, getPin, setPin, when, ApiError, type Loaded } from './api';
+import { api, ask, esc, getPin, setPin, when, ApiError, closedWith, clearClosed, type Loaded } from './api';
 
 interface Rules {
   classes: (RClass & any)[]; subclasses: (RSub & any)[]; species: any[]; backgrounds: any[]; feats: any[]; spells: any[]; equipment: any[]; magic: any[]; options: any[];
@@ -75,6 +76,11 @@ export function initSheet5e() {
     return `<input data-f="${path}" data-t="${t}" value="${esc(v ?? '')}"${t !== 'text' ? ' inputmode="numeric"' : ''} ${extra} />`;
   };
   const chk = (path: string, extra = '') => `<input type="checkbox" data-f="${path}" data-t="bool"${getAt(sh, path) ? ' checked' : ''} ${extra} />`;
+  /** Rules text: highlighted (dice, actions, conditions with glossary cards…) in Play, a plain textarea in Edit. */
+  const rtext = (path: string, rows = 2) => {
+    const v = String(getAt(sh, path) ?? '');
+    return `${v.trim() ? `<div class="s5-rt">${v.split(/\n+/).map((p) => `<p>${highlightRules(p, { rs: sh.ruleset, seen: new Set() })}</p>`).join('')}</div>` : ''}${area(path, rows)}`;
+  };
   const area = (path: string, rows = 3) => `<textarea data-f="${path}" data-t="text" rows="${rows}">${esc(getAt(sh, path))}</textarea>`;
   const sel = (path: string, opts: [string, string][]) => {
     const v = String(getAt(sh, path));
@@ -120,7 +126,7 @@ export function initSheet5e() {
       `${sh.classes.length ? '' : `<div class="s5-start"><b>Start here</b><ol>
 <li>Type a name below and pick the <b>Rules</b> (2014 or 2024).</li>
 <li>On the <b>Abilities &amp; skills</b> tab, type your six scores in the <b>Base</b> column.</li>
-<li>Back here: <b>Choose</b> a species, then a background.</li>
+<li>Back here: <b>Choose</b> a race, then a background.</li>
 <li>In <b>Classes</b>: <b>+ Class from the Codex</b>, then <b>+1</b> for each further level.</li>
 <li><b>Gear</b> tab: <b>+ Add items</b>. Casters: <b>Spells/Talents</b> tab. Then switch to <b>Play</b> (top right) and tap any number to roll.</li></ol>
 <p><button type="button" class="cmp-btn cs-primary" data-act="guide">Make my character step by step →</button></p><small>Everything saves by itself. Each step can be skipped.</small></div>`}<div class="cs-head">
@@ -129,7 +135,7 @@ export function initSheet5e() {
     <div style="--w:2;--wn:3" class="cs-hf">${sel('ruleset', [['2024', '2024 rules'], ['2014', '2014 rules']])}<span>Rules</span></div>
     <div style="--w:2;--wn:3" class="cs-hf">${inp('header.alignment')}<span>Alignment</span></div>
     <div style="--w:2;--wn:3" class="cs-hf">${inp('header.campaign')}<span>Campaign</span></div>
-    <div style="--w:3;--wn:3" class="cs-hf s5-pickf"><span class="s5-val">${link('species', sh.species.slug, sh.species.name || '—')}</span><button type="button" class="cmp-btn" data-pick="species">${sh.species.name ? 'Change' : 'Choose'}</button><span>Species</span></div>
+    <div style="--w:3;--wn:3" class="cs-hf s5-pickf"><span class="s5-val">${link('species', sh.species.slug, sh.species.name || '—')}</span><button type="button" class="cmp-btn" data-pick="species">${sh.species.name ? 'Change' : 'Choose'}</button><span>Race</span></div>
     <div style="--w:3;--wn:3" class="cs-hf s5-pickf"><span class="s5-val">${link('background', sh.background.slug, sh.background.name || '—')}</span><button type="button" class="cmp-btn" data-pick="background">${sh.background.name ? 'Change' : 'Choose'}</button><span>Background</span></div>
     <div style="--w:2;--wn:2" class="cs-hf">${inp('header.xp', 'num')}<span>XP</span></div>
     <div style="--w:2;--wn:2" class="cs-hf">${sel('header.size', ['Tiny', 'Small', 'Medium', 'Large'].map((x) => [x, x]))}<span>Size</span></div>
@@ -209,7 +215,7 @@ export function initSheet5e() {
       '01',
       'Classes',
       `<table class="cs-t s5-classes"><thead><tr><th>Class</th><th>Levels</th><th>Subclass</th><th>Hit die</th><th>Spellcasting</th><th>Ability</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="7" class="s5-empty">No class yet.</td></tr>'}</tbody></table>
-<div class="cs-adds"><button type="button" class="cmp-btn cs-primary" data-pick="class">${sh.classes.length ? '+ Multiclass' : '+ Class from the Codex'}</button><button type="button" class="cmp-btn" data-add="classes">+ Custom class</button><button type="button" class="cmp-btn" data-act="features">Add missing class &amp; species features</button></div>
+<div class="cs-adds"><button type="button" class="cmp-btn cs-primary" data-pick="class">${sh.classes.length ? '+ Multiclass' : '+ Class from the Codex'}</button><button type="button" class="cmp-btn" data-add="classes">+ Custom class</button><button type="button" class="cmp-btn" data-act="features">Add missing class &amp; race features</button></div>
 <p class="cs-hint">+1 takes the next level: its features, hit points, subclass, Ability Score Improvement or feat, and (at 1st level) saves, proficiencies and skills. −1 takes the highest level back exactly. Multiclass spell slots follow the ${sh.ruleset} rules.</p>
 <div data-dyn="res"></div>`,
     );
@@ -236,7 +242,7 @@ export function initSheet5e() {
       'Abilities & skills',
       `<p class="s5-key">The <b>bold numbers</b> are what you add to the d20: a Strength check is d20 + <b>Check</b>, a Strength saving throw d20 + <b>Save</b>, a skill d20 + its <b>Roll</b>. Tap one to roll it. A spell or item that changes a number (“+2 Strength”, “advantage on Stealth”) goes in an effect: press ± next to that number.</p>
 <div class="s5-two">
-<div><table class="cs-t s5-abil"><thead><tr><th></th><th>Score</th><th>Check</th><th title="Proficient in this saving throw">Prof</th><th>Save</th><th class="s5-edit" title="Rolled or point-buy score">Base</th><th class="s5-edit" title="Any other permanent bonus">Other</th><th class="s5-edit" title="From species, background, Ability Score Improvements and feats">Choices</th></tr></thead><tbody>${abil}</tbody></table>
+<div><table class="cs-t s5-abil"><thead><tr><th></th><th>Score</th><th>Check</th><th title="Proficient in this saving throw">Prof</th><th>Save</th><th class="s5-edit" title="Rolled or point-buy score">Base</th><th class="s5-edit" title="Any other permanent bonus">Other</th><th class="s5-edit" title="From race, background, Ability Score Improvements and feats">Choices</th></tr></thead><tbody>${abil}</tbody></table>
 <div class="cs-row s5-mini s5-edit">${lab('Save misc', inp('saveMisc', 'num'))}<label class="cs-check">${chk('joat')}<span>Jack of All Trades (half proficiency on other checks)</span></label></div>
 <p class="cs-hint" data-dyn="abhint"></p>
 <dl class="s5-pass"><div><dt>Passive Perception</dt><dd>${out('passive.perception')}</dd></div><div><dt>Passive Investigation</dt><dd>${out('passive.investigation')}</dd></div><div><dt>Passive Insight</dt><dd>${out('passive.insight')}</dd></div></dl></div>
@@ -292,6 +298,7 @@ export function initSheet5e() {
   <td>${inp(`attacks.${i}.damage`, 'text', 'placeholder="1d8"')}</td>
   <td>${inp(`attacks.${i}.type`, 'text', 'placeholder="slashing"')}</td>
   <td class="s5-c">${chk(`attacks.${i}.addMod`, 'aria-label="Add ability modifier to damage"')}</td>
+  <td>${inp(`attacks.${i}.extra`, 'text', 'placeholder="2d6 fire" aria-label="Extra damage"')}</td>
   <td class="s5-o">${out(`attacks.${i}.dmg`)}</td>
   <td>${inp(`attacks.${i}.notes`)}</td>
   <td>${del('attacks', i)}</td>
@@ -301,7 +308,7 @@ export function initSheet5e() {
     return sec(
       '05',
       'Attacks',
-      `<div class="s5-scroll"><table class="cs-t s5-attacks"><thead><tr><th>Name</th><th>Ability</th><th>Prof</th><th>Magic</th><th>To hit</th><th>Damage</th><th>Type</th><th>+Mod</th><th>Total</th><th>Notes</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="11" class="s5-empty">No attacks yet. Weapons added from the Codex add their attack here.</td></tr>'}</tbody></table></div>
+      `<div class="s5-scroll"><table class="cs-t s5-attacks"><thead><tr><th>Name</th><th>Ability</th><th>Prof</th><th>Magic</th><th>To hit</th><th>Damage</th><th>Type</th><th>+Mod</th><th>Extra</th><th>Total</th><th>Notes</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="12" class="s5-empty">No attacks yet. Weapons added from the Codex add their attack here.</td></tr>'}</tbody></table></div>
 <div class="cs-adds"><button type="button" class="cmp-btn cs-primary" data-pick="weapon">+ Weapon from the Codex</button><button type="button" class="cmp-btn" data-add="attacks">+ Attack</button></div>`,
     );
   };
@@ -325,7 +332,7 @@ export function initSheet5e() {
       .map(
         (f, i) => `<div class="s5-feat">
   <div class="s5-feat-h">${f.slug ? `<span class="s5-fname">${link('option', f.slug, f.name)}</span>` : inp(`talents.${i}.name`, 'text', 'class="s5-fname" aria-label="Talent" placeholder="Talent"')}${inp(`talents.${i}.source`, 'text', 'placeholder="Kind (mutagen, psionic…)" aria-label="Kind"')}${inp(`talents.${i}.uses`, 'text', 'placeholder="Uses" aria-label="Uses"')}${del('talents', i)}</div>
-  ${area(`talents.${i}.text`, 2)}
+  ${rtext(`talents.${i}.text`)}
 </div>`,
       )
       .join('');
@@ -347,14 +354,14 @@ ${tal || '<p class="s5-empty">No talents yet. Talents are special abilities that
       .map(
         (f, i) => `<div class="s5-feat">
   <div class="s5-feat-h">${inp(`features.${i}.name`, 'text', 'class="s5-fname" aria-label="Feature"')}${inp(`features.${i}.source`, 'text', 'placeholder="Source" aria-label="Source"')}${inp(`features.${i}.uses`, 'text', 'placeholder="Uses" aria-label="Uses"')}${del('features', i)}</div>
-  ${area(`features.${i}.text`, 2)}
+  ${rtext(`features.${i}.text`)}
 </div>`,
       )
       .join('');
     return sec(
       '07',
       'Features & traits',
-      `${rows || '<p class="s5-empty">No features yet. “Add class &amp; species features” fills them in from the Codex.</p>'}
+      `${rows || '<p class="s5-empty">No features yet. “Add missing class &amp; race features” fills them in from the Codex.</p>'}
 <div class="cs-adds"><button type="button" class="cmp-btn cs-primary" data-pick="feat">+ Feat from the Codex</button><button type="button" class="cmp-btn" data-add="features">+ Feature</button></div>
 ${drawChoices()}
 <div class="s5-profs">${lab('Armor', area('profs.armor', 2))}${lab('Weapons', area('profs.weapons', 2))}${lab('Tools', area('profs.tools', 2))}${lab('Languages', area('profs.languages', 2))}</div>
@@ -402,6 +409,15 @@ ${drawGrantedProfs()}`,
     ['Weapons', 'Wielded', ['weapon']], ['Armor & shields', 'Worn', ['armor', 'shield']], ['Magic items', 'Worn', ['magic']], ['Gear, tools & supplies', 'Packed', ['gear']],
   ];
   const drawGear = () => {
+    /** Edit mode: the weapon's attack numbers right on the item (its rows in Attacks, matched by name). */
+    const atkEdit = (it: Item) => {
+      const idx = sh.attacks.map((a, j) => (a.name && a.name === it.name ? j : -1)).filter((j) => j >= 0);
+      if (!idx.length) return '';
+      return idx
+        .map((j) => `<div class="s5-edit s5-iatk"><span class="s5-iatk-h">Attack${idx.length > 1 ? ` ${idx.indexOf(j) + 1}` : ''}: <output data-o="attacks.${j}.toHit" data-sg></output> to hit · <output data-o="attacks.${j}.dmg"></output></span>
+${lab('Damage dice', inp(`attacks.${j}.damage`, 'text', 'placeholder="1d8"'))}${lab('Damage type', inp(`attacks.${j}.type`, 'text', 'placeholder="slashing"'))}${lab('Magic +hit/+dmg', inp(`attacks.${j}.magic`, 'num', 'class="cs-num"'))}${lab('Other +hit', inp(`attacks.${j}.misc`, 'num', 'class="cs-num"'))}${lab('Extra damage', inp(`attacks.${j}.extra`, 'text', 'placeholder="2d6 fire"'))}${lab('Properties, range', inp(`attacks.${j}.notes`, 'text', 'placeholder="Finesse, light, 20/60 ft"'))}</div>`)
+        .join('');
+    };
     const row = (it: Item, i: number, use: string) => {
       const active = it.equipped && (!it.attune || it.attuned);
       const mods = it.mods
@@ -409,11 +425,12 @@ ${drawGrantedProfs()}`,
         .join('');
       return `<tr class="${active && it.mods.length ? 'is-active' : ''}">
   <td class="s5-c"><label class="s5-use">${chk(`inventory.${i}.equipped`, `aria-label="${use}"`)}<span>${use}</span></label></td>
-  <td class="s5-itemc">${it.slug ? `<span class="s5-iname">${link(it.kind === 'magic' ? 'magic' : 'equipment', it.slug, it.name)}</span>` : inp(`inventory.${i}.name`, 'text', 'placeholder="Item name" aria-label="Item"')}
+  <td class="s5-itemc"><span class="s5-iname s5-playonly">${it.slug ? link(it.kind === 'magic' ? 'magic' : 'equipment', it.slug, it.name) : esc(it.name || 'Unnamed item')}</span><span class="s5-edit">${inp(`inventory.${i}.name`, 'text', `placeholder="Item name" aria-label="Item name" data-oldname="${esc(it.name)}"`)}${it.slug ? `<small class="s5-src">Your copy of ${link(it.kind === 'magic' ? 'magic' : 'equipment', it.slug, 'the Codex entry')}: edit anything; the Codex stays as it is.</small>` : ''}</span>
     ${it.mods.length ? `<span class="s5-ifx${active ? '' : ' is-off'}" title="${active ? 'Applies now' : it.attune && !it.attuned ? 'Applies once attuned and worn' : 'Applies while worn'}">${esc(fxText(it.mods))}</span>` : ''}
     ${it.kind === 'armor' || it.kind === 'shield' ? `<span class="s5-iac">AC ${esc(it.ac || (it.kind === 'shield' ? '+2' : '—'))}${it.acBonus ? ` ${signed(it.acBonus)}` : ''}</span>` : ''}
     <div class="s5-edit s5-imods">${mods}<div class="s5-fx-f">${it.kind === 'armor' || it.kind === 'shield' ? lab('Base AC', inp(`inventory.${i}.ac`, 'text', 'placeholder="14 + Dex (max 2)"')) + lab('Magic +AC', inp(`inventory.${i}.acBonus`, 'num', 'class="cs-num"')) : ''}<button type="button" class="cmp-btn" data-addimod="${i}">+ Effect</button>${it.kind === 'weapon' || it.kind === 'magic' ? `<button type="button" class="cmp-btn" data-mkatk="${i}">${sh.attacks.some((a) => a.name === it.name) ? '+ Another attack' : '+ Use as attack'}</button>` : ''}<label class="cs-check">${chk(`inventory.${i}.attune`)}<span>Needs attunement</span></label>${sel(`inventory.${i}.kind`, [['gear', 'Gear'], ['weapon', 'Weapon'], ['armor', 'Armor'], ['shield', 'Shield'], ['magic', 'Magic item']])}</div></div>
-    ${it.notes ? `<small class="s5-inote">${esc(it.notes)}</small>` : ''}<div class="s5-edit">${inp(`inventory.${i}.notes`, 'text', 'placeholder="Notes" aria-label="Notes"')}</div></td>
+    ${atkEdit(it)}
+    ${it.notes ? `<div class="s5-inote s5-playonly">${highlightRules(it.notes, { rs: sh.ruleset, seen: new Set() })}</div>` : ''}<div class="s5-edit s5-idesc">${lab('Description, notes, enchantments', area(`inventory.${i}.notes`, 2))}${lab('Cost', inp(`inventory.${i}.cost`, 'text', 'placeholder="15 gp"'))}</div></td>
   <td class="s5-c">${it.attune ? `<label class="s5-use">${chk(`inventory.${i}.attuned`, 'aria-label="Attuned"')}<span>Attuned</span></label>` : ''}</td>
   <td>${inp(`inventory.${i}.qty`, 'num', 'class="cs-num" aria-label="Quantity"')}</td>
   <td>${inp(`inventory.${i}.weight`, 'num', 'class="cs-num" aria-label="Weight each (lb)"')}</td>
@@ -660,12 +677,70 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
     const has = (src: string) => sh.grants.some((x) => x.src === src && x.ab && Object.keys(x.ab).length);
     if (bon.length && !has('species')) parts.push(`${esc(sh.species.name)}: ${esc(bon.join(', '))}`);
     if (bg?.ability_options && !has('background')) parts.push(`${esc(bg.name)}: +2 and +1, or +1 to all three, among ${esc(bg.ability_options.toUpperCase().replace(/,/g, ', '))}`);
-    return parts.length ? `Ability bonuses not applied yet (choose the species or background again to apply them, or enter them in Bonus). ${parts.join('. ')}.` : '';
+    return parts.length ? `Ability bonuses not applied yet (choose the race or background again to apply them, or enter them in Bonus). ${parts.join('. ')}.` : '';
   }
 
   // ------------------------------------------------------------------------------------------ saving
+  // ------------------------------------------------------------------ undo / redo (this visit's edits)
+  const undoStack: string[] = [];
+  const redoStack: string[] = [];
+  let snap = '';
+  let snapAt = 0;
+  const undoBtn = root.querySelector<HTMLButtonElement>('[data-act="undo"]');
+  const redoBtn = root.querySelector<HTMLButtonElement>('[data-act="redo"]');
+  const syncUndo = () => {
+    if (undoBtn) undoBtn.disabled = !undoStack.length || readonly;
+    if (redoBtn) redoBtn.disabled = !redoStack.length || readonly;
+  };
+  /** Records the state before a change; typing in one field within a second counts as one change. */
+  const record = () => {
+    const now = JSON.stringify(sh);
+    if (now === snap) return;
+    if (snap && Date.now() - snapAt > 1000) {
+      undoStack.push(snap);
+      if (undoStack.length > 60) undoStack.shift();
+      redoStack.length = 0;
+    }
+    snap = now;
+    snapAt = Date.now();
+    syncUndo();
+  };
+  const resetUndo = () => {
+    undoStack.length = redoStack.length = 0;
+    snap = JSON.stringify(sh);
+    snapAt = 0;
+    syncUndo();
+  };
+  function stepUndo(back: boolean) {
+    if (readonly) return;
+    const from = back ? undoStack : redoStack;
+    const to = back ? redoStack : undoStack;
+    const prev = from.pop();
+    if (!prev) return;
+    to.push(JSON.stringify(sh));
+    sh = normalize(JSON.parse(prev));
+    snap = prev;
+    snapAt = 0;
+    dirty = true;
+    root.classList.add('is-dirty');
+    status(back ? 'Undone. Not saved yet' : 'Redone. Not saved yet');
+    draw();
+    clearTimeout(timer);
+    timer = window.setTimeout(save, 1200);
+    syncUndo();
+  }
+  document.addEventListener('keydown', (e) => {
+    if (!document.body.contains(root) || !(e.ctrlKey || e.metaKey) || e.altKey) return;
+    const t = e.target as HTMLElement;
+    if (t.closest('input, textarea, select, [contenteditable], dialog[open]')) return; // the field's own undo
+    const k = e.key.toLowerCase();
+    if (k === 'z' && !e.shiftKey) (e.preventDefault(), stepUndo(true));
+    else if (k === 'y' || (k === 'z' && e.shiftKey)) (e.preventDefault(), stepUndo(false));
+  });
+
   function changed(redraw = false) {
     if (readonly) return;
+    record();
     dirty = true;
     root.classList.add('is-dirty');
     status('Not saved yet');
@@ -732,6 +807,7 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
     rev = r.rev;
     locked = r.locked;
     applyLock();
+    resetUndo();
     setMode((localStorage.getItem('cs5-mode') as 'play' | 'edit' | null) ?? (sh.classes.length ? 'play' : 'edit'));
     draw();
     heroEl.classList.add('is-in');
@@ -762,6 +838,11 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
     const path = el.dataset.f;
     if (!path || el.type === 'checkbox' || el.tagName === 'SELECT') return;
     setField(el, path);
+    // Renaming an item renames its attack rows too, so they stay together.
+    if (/^inventory\.\d+\.name$/.test(path) && el.dataset.oldname != null) {
+      for (const a of sh.attacks) if (a.name && a.name === el.dataset.oldname) a.name = el.value;
+      el.dataset.oldname = el.value;
+    }
     changed();
   });
   form.addEventListener('change', (e) => {
@@ -884,6 +965,8 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
     if (q) return hpChange(q, form.querySelector<HTMLInputElement>('[data-hpq]')!);
     const act = t.closest<HTMLElement>('[data-act]')?.dataset.act;
     if (!act) return;
+    if (act === 'undo') return stepUndo(true);
+    if (act === 'redo') return stepUndo(false);
     if (act === 'long-rest') {
       const c = sh.combat;
       c.hp = d.hpMax;
@@ -973,13 +1056,21 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
   });
   const d20 = () => 1 + Math.floor(Math.random() * 20);
   /** Roll dice like "2d6 + 3 slashing" (the number parts); null when there is nothing to roll. */
+  /** Rolls a damage line: every dice group and flat number in it ("1d8 + 3 slashing + 2d6 fire"). */
   const rollDice = (text: string) => {
-    const m = /(\d*)d(\d+)\s*(?:([+−-])\s*(\d+))?/.exec(text.replace(/−/g, '-'));
-    if (!m) return null;
-    const n = Number(m[1] || 1), sides = Number(m[2]);
-    const dice = Array.from({ length: Math.min(n, 40) }, () => 1 + Math.floor(Math.random() * sides));
-    const plus = m[4] ? (m[3] === '+' ? 1 : -1) * Number(m[4]) : 0;
-    return { dice, plus, total: dice.reduce((t, x) => t + x, 0) + plus };
+    const t = text.replace(/−/g, '-');
+    const dice: number[] = [];
+    let plus = 0;
+    let any = false;
+    for (const m of t.matchAll(/([+-]?)\s*(\d*)d(\d+)|([+-])\s*(\d+)(?!\s*d)/g)) {
+      if (m[3]) {
+        any = true;
+        const n = Math.min(Number(m[2] || 1), 40), sides = Number(m[3]);
+        for (let k = 0; k < n; k++) dice.push(1 + Math.floor(Math.random() * sides));
+      } else plus += (m[4] === '-' ? -1 : 1) * Number(m[5]);
+    }
+    if (!any) return null;
+    return { dice, plus, total: dice.reduce((x, y) => x + y, 0) + plus };
   };
   function rollFor(b: HTMLElement) {
     const path = b.dataset.roll!;
@@ -1082,6 +1173,8 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
     root.classList.toggle('is-edit', m === 'edit');
     root.querySelectorAll<HTMLElement>('[data-mode]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === m)));
     if (user) localStorage.setItem('cs5-mode', m);
+    // Play shows text as it now reads (highlighted descriptions, renamed items and attacks).
+    if (user && sh) draw();
   }
   function setTab(t: string, user = false) {
     const ok = root.querySelector(`[data-tab-link="${t}"]`) ? t : 'combat';
@@ -1178,38 +1271,45 @@ ${total < 20 ? '<button type="button" class="cmp-btn" data-padd>+ Add another cl
     const skip = fromNew ? 1 : 0;
     const step = (n: number, t: string) => `Step ${n - skip} of ${7 - skip} · ${t}`;
     const intro = (t: string) => `<p class="cs-hint">${t} Cancel skips this step.</p>`;
+    const dlgEl = root.querySelector<HTMLDialogElement>('[data-dlg]')!;
+    /** The next dialog shows Back (every step but the first). */
+    const withBack = (on: boolean) => (on ? (dlgEl.dataset.back = '1') : delete dlgEl.dataset.back);
+    const cancelBtn = root.querySelector<HTMLButtonElement>('[data-dlg] button[value=cancel]');
+    const cancelText = cancelBtn?.textContent ?? 'Cancel';
+    const arr = [15, 14, 13, 12, 10, 8];
+    const steps: (() => Promise<unknown>)[] = [];
     // 1. name and rules
-    let v = fromNew ? null : await ask(root, step(1, 'Name and rules'), `${intro('Who is it, and which rules does your table use? Ask your DM if unsure.')}
+    if (!fromNew)
+      steps.push(async () => {
+        const v = await ask(root, step(1, 'Name and rules'), `${intro('Who is it, and which rules does your table use? Ask your DM if unsure.')}
 <label class="cs-hf"><input name="name" value="${esc(sh.header.name)}" placeholder="Character name" /><span>Character name</span></label>
 <label class="cs-hf"><input name="player" value="${esc(sh.header.player)}" /><span>Player</span></label>
 <label class="cs-hf"><select name="rs"><option value="2024"${sh.ruleset === '2024' ? ' selected' : ''}>2024 rules (newer)</option><option value="2014"${sh.ruleset === '2014' ? ' selected' : ''}>2014 rules</option></select><span>Rules</span></label>`, 'Next');
-    if (v) {
-      sh.header.name = v.name.trim();
-      sh.header.player = v.player.trim();
-      sh.ruleset = v.rs === '2014' ? '2014' : '2024';
-      changed(true);
-    }
+        if (v) {
+          sh.header.name = v.name.trim();
+          sh.header.player = v.player.trim();
+          sh.ruleset = v.rs === '2014' ? '2014' : '2024';
+          changed(true);
+        }
+      });
     // 2. ability scores
-    const arr = [15, 14, 13, 12, 10, 8];
-    v = await ask(root, step(2, 'Ability scores'), `${intro('Type the six scores you rolled or bought. No rolls? Use the standard array: 15, 14, 13, 12, 10 and 8, the highest in what your class uses most. Species and background bonuses come in the next steps.')}
+    steps.push(async () => {
+      const v = await ask(root, step(2, 'Ability scores'), `${intro('Type the six scores you rolled or bought. No rolls? Use the standard array: 15, 14, 13, 12, 10 and 8, the highest in what your class uses most. Race and background bonuses come in the next steps.')}
 <div class="s5-gab">${ABILITIES.map((a, i) => `<label class="cs-hf"><input name="${a}" inputmode="numeric" value="${sh.abilities[a].base !== 10 || sh.classes.length ? sh.abilities[a].base : arr[i]}" /><span>${AB_NAME[a]}</span></label>`).join('')}</div>`, 'Next');
-    if (v) {
-      for (const a of ABILITIES) sh.abilities[a].base = Math.max(1, Math.min(30, Math.trunc(Number(v[a]) || 10)));
-      changed(true);
-    }
-    // The steps below open their picker at once; Skip (the dialog's cancel button) moves on.
-    const cancelBtn = root.querySelector<HTMLButtonElement>('[data-dlg] button[value=cancel]');
-    const cancelText = cancelBtn?.textContent ?? 'Cancel';
-    if (cancelBtn) cancelBtn.textContent = 'Skip step';
-    try {
-      // 3. species, 4. background
-      await pickFromCodex('species', { title: step(3, 'Choose a species'), hint: 'Elf, dwarf, human… Its page in the Codex says what it gives.' });
-      await pickFromCodex('background', { title: step(4, 'Choose a background'), hint: 'What the character did before adventuring. It gives skills and (in 2024) ability bonuses.' });
-      // 5. classes and levels, all planned at once (multiclass = more than one row); then each level's choices in turn
+      if (v) {
+        for (const a of ABILITIES) sh.abilities[a].base = Math.max(1, Math.min(30, Math.trunc(Number(v[a]) || 10)));
+        changed(true);
+      }
+    });
+    // 3. race, 4. background: the picker opens at once; Skip step moves on
+    steps.push(() => pickFromCodex('species', { title: step(3, 'Choose a race'), hint: 'Elf, dwarf, human… Its page in the Codex says what it gives.' }));
+    steps.push(() => pickFromCodex('background', { title: step(4, 'Choose a background'), hint: 'What the character did before adventuring. It gives skills and (in 2024) ability bonuses.' }));
+    // 5. classes and levels, all planned at once (multiclass = more than one row); then each level's choices in turn
+    steps.push(async () => {
       const plan = await planClasses(R, step(5, 'Class and level'));
+      if (closedWith() === 'back') return;
       for (const row of plan) {
-        const cls = R.classes.find((x) => x.slug === row.slug);
-        if (!cls) continue;
+        if (!R.classes.some((x) => x.slug === row.slug)) continue;
         for (let i = 0; i < row.levels; i++) {
           const before = sh.classes.find((c) => c.slug === row.slug)?.levels ?? 0;
           await levelUp(row.slug);
@@ -1217,13 +1317,39 @@ ${total < 20 ? '<button type="button" class="cmp-btn" data-padd>+ Add another cl
           if (after === before) break;
         }
       }
-      // 6. gear
+      clearClosed();
+    });
+    // 6. gear
+    steps.push(async () => {
       await addItems(step(6, 'Weapons, armour and gear'));
       setTab('gear');
-      // 7. spells
-      const caster = sh.classes.some((c) => c.caster !== 'none');
-      if (caster) await pickFromCodex('spell', { title: step(7, 'Add a spell'), hint: 'Add one now; add the rest on the Spells/Talents tab, which shows how many you may have.' });
+    });
+    // 7. spells (casters)
+    steps.push(async () => {
+      if (sh.classes.some((c) => c.caster !== 'none'))
+        await pickFromCodex('spell', { title: step(7, 'Add a spell'), hint: 'Add one now; add the rest on the Spells/Talents tab, which shows how many you may have.' });
+    });
+    // Back on a step puts the sheet as it was before the step before, and asks that step again.
+    const before: string[] = [];
+    let i = 0;
+    try {
+      while (i < steps.length) {
+        before[i] = JSON.stringify(sh);
+        if (cancelBtn) cancelBtn.textContent = 'Skip step';
+        clearClosed();
+        withBack(i > 0);
+        await steps[i]();
+        withBack(false);
+        if (closedWith() === 'back' && i > 0) {
+          i--;
+          sh = normalize(JSON.parse(before[i]));
+          changed(true);
+          continue;
+        }
+        i++;
+      }
     } finally {
+      withBack(false);
       if (cancelBtn) cancelBtn.textContent = cancelText;
     }
     const caster = sh.classes.some((c) => c.caster !== 'none');
@@ -1250,7 +1376,7 @@ ${total < 20 ? '<button type="button" class="cmp-btn" data-padd>+ Add another cl
     const plain = eq.find((e: any) => e.slug === it.slug && e.category === 'weapon');
     const mg = R?.magic?.find((m: any) => m.slug === it.slug);
     let atk = plain ? itemFromCodex(plain).attack : mg ? magicItemFromCodex(mg, eq).attack : null;
-    atk ??= { name: it.name, ability: 'str', prof: true, magic: Number(/\+(\d)/.exec(it.name)?.[1] ?? 0), misc: 0, damage: '', type: '', addMod: true, notes: 'Set the damage dice, damage type and ability.' };
+    atk ??= { name: it.name, ability: 'str', prof: true, magic: Number(/\+(\d)/.exec(it.name)?.[1] ?? 0), misc: 0, damage: '', type: '', addMod: true, notes: 'Set the damage dice, damage type and ability.', extra: '' };
     sh.attacks.push({ ...atk, name: it.name });
     if (it.kind === 'magic') it.kind = 'weapon';
     changed(true);
@@ -1389,7 +1515,7 @@ ${total < 20 ? '<button type="button" class="cmp-btn" data-padd>+ Add another cl
     let title = '';
     const myClasses = new Set(sh.classes.map((c) => base(c.slug || c.name.toLowerCase())));
     if (kind === 'class') (items = R.classes), (title = 'Add a class'), (sub = (x) => `d${x.hit_die} · ${x.spellcasting === 'none' ? 'no spells' : `${x.spellcasting} caster`}`);
-    if (kind === 'species') (items = R.species), (title = 'Choose a species'), (sub = (x) => [x.source, x.parent ? 'subrace' : ''].filter(Boolean).join(' · '));
+    if (kind === 'species') (items = R.species), (title = 'Choose a race'), (sub = (x) => [x.source, x.parent ? 'subrace' : ''].filter(Boolean).join(' · '));
     if (kind === 'background') (items = R.backgrounds), (title = 'Choose a background'), (sub = (x) => [x.skills, x.source].filter(Boolean).join(' · '));
     if (kind === 'feat') (items = R.feats), (title = 'Add a feat'), (sub = (x) => [x.category, x.prerequisite, x.source].filter(Boolean).join(' · '));
     if (kind === 'spell') {
@@ -1760,7 +1886,7 @@ ${total < 20 ? '<button type="button" class="cmp-btn" data-padd>+ Add another cl
     sh.grants = sh.grants.filter((g) => g.src !== 'species');
     if (Object.keys(ab).length) setGrant(sh, { src: 'species', label: x.name, ab });
     changed(true);
-    status(`Species: ${x.name}`);
+    status(`Race: ${x.name}`);
   }
 
   async function chooseBackground(x: any, R: Rules) {

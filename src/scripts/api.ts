@@ -72,6 +72,11 @@ export const api = {
 // or null when cancelled.
 // check: runs on OK; an error message keeps the dialog open, shown under the fields, and the
 // first field shakes (a wrong PIN).
+/** How the last ask() dialog closed: 'ok', 'cancel' or 'back' (a wizard step's Back). */
+let lastClose = '';
+export const closedWith = () => lastClose;
+export const clearClosed = () => void (lastClose = '');
+
 export function ask(
   root: ParentNode,
   title: string,
@@ -86,6 +91,10 @@ export function ask(
   b.replaceChildren();
   if (typeof body === 'string') b.innerHTML = body;
   else b.append(body);
+  // A wizard step asks for its Back button by setting data-back on the dialog; it is for that one dialog only.
+  const backBtn = dlg.querySelector<HTMLButtonElement>('[data-dlg-back]');
+  if (backBtn) backBtn.hidden = dlg.dataset.back !== '1';
+  delete dlg.dataset.back;
   const okBtn = dlg.querySelector<HTMLButtonElement>('[data-dlg-ok]')!;
   okBtn.textContent = ok;
   okBtn.hidden = !ok;
@@ -135,6 +144,7 @@ export function ask(
       () => {
         dlg.removeEventListener('keydown', onKey);
         form.removeEventListener('submit', onSubmit);
+        lastClose = dlg.returnValue;
         resolve(dlg.returnValue === 'ok' ? values() : null);
       },
       { once: true },
