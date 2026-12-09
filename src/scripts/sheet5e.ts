@@ -11,9 +11,10 @@
 //   data-dyn="name"                              a block redrawn when what it shows changes
 import {
   ABILITIES, AB_NAME, SKILLS, SKILL_BY_NAME, normalize, derive, signed, itemFromCodex,
-  planLevel, applyLevel, splitOptions, backgroundSkills, SPECIES_SKIP, removeLevel, featAbility, prereqProblems, speciesBonuses, setGrant, spellLimits, resources, restResources, granted, fxFor, fxKeys,
-  type Sheet, type Derived, type Effect, type EffMod, type Ab, type Grant, type RClass, type RSub,
+  planLevel, applyLevel, splitOptions, backgroundSkills, SPECIES_SKIP, removeLevel, featAbility, prereqProblems, speciesBonuses, setGrant, spellLimits, resources, restResources, granted, fxFor, fxKeys, magicItemFromCodex,
+  type Sheet, type Derived, type Effect, type EffMod, type Item, type Ab, type Grant, type RClass, type RSub,
 } from '../lib/sheet5e';
+import { gi } from '../lib/gameicons';
 import { api, ask, esc, getPin, setPin, when, ApiError, type Loaded } from './api';
 
 interface Rules {
@@ -48,6 +49,8 @@ export function initSheet5e() {
   const root: HTMLElement = found;
   const id = new URLSearchParams(location.search).get('id') ?? '';
   const form = root.querySelector<HTMLFieldSetElement>('[data-root]')!;
+  const heroEl = root.querySelector<HTMLElement>('[data-hero]')!;
+  const toastEl = root.querySelector<HTMLElement>('[data-toast]')!;
   const statusEl = root.querySelector<HTMLElement>('[data-status]')!;
   const banner = root.querySelector<HTMLElement>('[data-banner]')!;
   const status = (t: string, bad = false) => {
@@ -79,13 +82,24 @@ export function initSheet5e() {
   };
   const out = (path: string, sg = false) => `<output data-o="${path}"${sg ? ' data-sg' : ''}></output>`;
   const lab = (caption: string, inner: string, cls = '') => `<label class="cs-hf ${cls}">${inner}<span>${esc(caption)}</span></label>`;
-  const sec = (n: string, title: string, body: string, tools = '') => `<section class="s5-sec"><h2 class="cs-sh"><span class="sn">${n}</span>${esc(title)}${tools}</h2>${body}</section>`;
+  // Which tabs show a section (sheet-hero.css hides the rest; "Everything" shows all).
+  const TAB_OF: Record<string, string> = {
+    Classes: 'build', 'Abilities & skills': 'abilities', Combat: 'combat', Effects: 'effects combat', Attacks: 'combat', Spellcasting: 'spells',
+    'Features & traits': 'features', Equipment: 'gear', 'Story & notes': 'story', Identity: 'build story',
+  };
+  const sec = (n: string, title: string, body: string, tools = '') =>
+    `<section class="s5-sec" data-tab="${TAB_OF[title] ?? 'all'}"><h2 class="cs-sh"><span class="sn">${n}</span>${esc(title)}${tools}</h2>${body}</section>`;
+  /** A small ± button that adds an effect on a target (a spell, item or mutagen that changes that number). */
+  const fxb = (target: string, what: string) => `<button type="button" class="s5-fxb" data-fx-add="${target}" title="Add an effect on ${esc(what)} (a spell, item or condition that changes it)" aria-label="Add an effect on ${esc(what)}">±</button>`;
+  /** A computed number you roll: click rolls d20 + it (with advantage/disadvantage from effects). */
+  const rollo = (path: string, name: string, cls = '') => `<button type="button" class="s5-rollb ${cls}" data-roll="${path}" data-roll-name="${esc(name)}" title="Roll d20 ${'+'} this">${out(path, true)}</button>`;
   const del = (list: string, i: number) => `<button type="button" class="cmp-btn s5-x" data-del="${list}" data-i="${i}" aria-label="Remove">×</button>`;
   const ABOPT: [string, string][] = ABILITIES.map((a) => [a, a.toUpperCase()]);
 
   // ------------------------------------------------------------------------------------------ drawing
   function draw() {
     const scroll = window.scrollY;
+    heroEl.innerHTML = drawHero();
     form.innerHTML = [
       drawHead(), drawClasses(), drawAbilities(), drawCombat(), drawEffects(), drawAttacks(), drawSpells(), drawFeatures(), drawGear(), drawStory(),
     ].join('');
@@ -94,11 +108,11 @@ export function initSheet5e() {
     window.scrollTo(0, scroll);
   }
 
-  const drawHead = () => `
-<header class="cs-file s5-file">
-  <h1 class="cs-name" data-o-name>${esc(sh.header.name || 'Unnamed character')}</h1>
-  <p class="head"><span data-o-line></span></p>
-  <div class="cs-head">
+  const drawHead = () =>
+    sec(
+      '00',
+      'Identity',
+      `<div class="cs-head">
     <div style="--w:4;--wn:6" class="cs-hf">${inp('header.name')}<span>Character name</span></div>
     <div style="--w:2;--wn:3" class="cs-hf">${inp('header.player')}<span>Player</span></div>
     <div style="--w:2;--wn:3" class="cs-hf">${sel('ruleset', [['2024', '2024 rules'], ['2014', '2014 rules']])}<span>Rules</span></div>
@@ -110,18 +124,61 @@ export function initSheet5e() {
     <div style="--w:2;--wn:2" class="cs-hf">${sel('header.size', ['Tiny', 'Small', 'Medium', 'Large'].map((x) => [x, x]))}<span>Size</span></div>
     <div style="--w:2;--wn:2" class="cs-hf">${inp('header.age')}<span>Age</span></div>
   </div>
-  <dl class="glance cs-glance s5-glance">
-    <div><dt>Level</dt><dd>${out('level')}</dd></div>
-    <div><dt>Proficiency</dt><dd>${out('pb', true)}</dd></div>
-    <div><dt>Armor class</dt><dd>${out('ac.total')}</dd></div>
-    <div><dt>Hit points</dt><dd><span data-o-hp></span></dd></div>
-    <div><dt>Initiative</dt><dd>${out('init', true)}</dd></div>
-    <div><dt>Speed</dt><dd><span data-o-speed></span></dd></div>
-    <div><dt>Passive Perception</dt><dd>${out('passive.perception')}</dd></div>
-    <div><dt>Spell save DC</dt><dd><span data-o-dc></span></dd></div>
-  </dl>
-  <ul class="cs-notes-list" data-dyn="notes"></ul>
-</header>`;
+  <ul class="cs-notes-list" data-dyn="notes"></ul>`,
+    );
+
+  // ------------------------------------------------------------------------------------------ the hero
+  const AB_ICON: Record<Ab, string> = { str: 'str', dex: 'dex', con: 'con', int: 'int', wis: 'wis', cha: 'cha' };
+  const drawHero = () => {
+    const abs = ABILITIES.map(
+      (a) => `<div class="s5-abw"><button type="button" class="cs-ab" data-roll="mods.${a}" data-roll-name="${AB_NAME[a]} check" data-ab="${a}" title="${AB_NAME[a]} check: roll d20 + this number">
+  ${gi(AB_ICON[a])}<small>${AB_NAME[a]}</small><b><output data-o="mods.${a}" data-sg></output></b><span class="cs-ab-sc" title="${AB_NAME[a]} score"><output data-o="scores.${a}"></output></span></button>${fxb(a, `${AB_NAME[a]}`)}</div>`,
+    ).join('');
+    const svs = ABILITIES.map(
+      (a) => `<button type="button" class="cs-sv" data-roll="saves.${a}" data-roll-name="${AB_NAME[a]} save" title="${AB_NAME[a]} saving throw: roll d20 + this number"><small>${a.toUpperCase()} save<i class="s5-pdot" data-save-prof="${a}"></i></small><b><output data-o="saves.${a}" data-sg></output></b></button>`,
+    ).join('');
+    const atks = sh.attacks
+      .map((x, i) => `<button type="button" class="cs-atk-main s5-atk" data-roll="attacks.${i}.toHit" data-roll-name="${esc(x.name || 'Attack')}" data-dmg="${i}" title="Attack roll: d20 + this number; click rolls the damage too">${gi(x.ability === 'dex' || /bow|crossbow|dart|sling/i.test(x.name) ? 'ranged' : x.ability === 'spell' ? 'spells' : 'melee')}<small>${esc(x.name || 'Attack')}</small><b><output data-o="attacks.${i}.toHit" data-sg></output></b><span class="s5-atk-d"><output data-o="attacks.${i}.dmg"></output></span></button>`)
+      .join('');
+    return `<div class="cs-hero-top">
+  <div class="cs-por">
+    <div class="cs-portrait" data-portrait data-act="portrait" title="Portrait: click to add or change it">${gi('story', 'gi cs-por-ph')}</div>
+    <span class="cs-lvl" title="Character level"><small>Level</small><output data-o="level"></output></span>
+  </div>
+  <div class="cs-hero-id">
+    <div class="fileline cs-fileline"><span>Character</span><span class="hot">5e sheet</span><span class="dim">${sh.ruleset} rules</span></div>
+    <h1 class="cs-name" data-o-name></h1>
+    <p class="cs-headline" data-o-line></p>
+    <ul class="cs-tags" data-hero-tags></ul>
+  </div>
+  <div class="cs-vit cs-glance">
+    <div class="cs-hpc" data-hpc>
+      <div class="cs-hpc-h">${gi('hp')}<span class="lbl">Hit points</span><span class="cs-hpc-n"><b data-hp-now></b><span>/</span><span data-hp-max></span></span></div>
+      <div class="cs-bar-hp" data-hp-bar role="meter" aria-label="Hit points" aria-valuemin="0"><i class="cs-bar-fill"></i><i class="cs-bar-temp"></i></div>
+      <p class="cs-hpc-sub" data-hp-sub></p>
+      <div class="cs-hpq"><input data-hq-amt inputmode="numeric" autocomplete="off" placeholder="0" aria-label="Damage or healing amount" /><button type="button" class="cs-hpq-d" data-hq="dmg">Damage</button><button type="button" class="cs-hpq-h" data-hq="heal">Heal</button></div>
+    </div>
+    <div class="cs-acb" title="Armor Class">
+      <svg viewBox="0 0 100 116" aria-hidden="true"><path class="sh-back" d="${SHIELD}" transform="translate(5 5)" /><path class="sh-face" d="${SHIELD}" /></svg>
+      <span class="cs-acb-n"><small>AC</small><output data-o="ac.total"></output></span>
+    </div>
+    <dl class="cs-acsub">
+      <div><dt>Armor</dt><dd><output data-o="ac.from"></output></dd></div>
+      <div><dt>Proficiency</dt><dd><output data-o="pb" data-sg></output></dd></div>
+      <div><dt>Spell DC</dt><dd data-o-dc2></dd></div>
+    </dl>
+    <div class="cs-minis">
+      <button type="button" class="cs-mini" data-roll="init" data-roll-name="Initiative" title="Initiative: roll d20 + this">${gi('init')}<small>Initiative</small><b><output data-o="init" data-sg></output></b></button>
+      <div class="cs-mini">${gi('skills')}<small>Passive Perc.</small><b><output data-o="passive.perception"></output></b></div>
+      <div class="cs-mini is-text">${gi('speed')}<small>Speed</small><b data-o-speed2></b></div>
+    </div>
+  </div>
+</div>
+<div class="cs-abs" role="list" aria-label="Ability checks">${abs}</div>
+<p class="s5-key">Tap a number to roll it. <b>Big number</b> = what you add to the d20 (the modifier); the small box is the score. Something that changes a number (a spell, item, mutagen) goes in an effect: <span class="s5-fxb-k">±</span>.</p>
+<div class="cs-rolls"><div class="cs-svs s5-svs" role="list" aria-label="Saving throws">${svs}</div><div class="cs-atks s5-atks">${atks || '<p class="s5-empty">No attacks yet: add a weapon on the Gear tab.</p>'}</div></div>`;
+  };
+  const SHIELD = 'M50 3 L95 14 V52 C95 82 75 102 50 113 C25 102 5 82 5 52 V14 Z';
 
   const drawClasses = () => {
     const rows = sh.classes
@@ -152,24 +209,27 @@ export function initSheet5e() {
     const fromAb = (a: Ab) => sh.grants.filter((x) => x.ab?.[a]).map((x) => `${x.label} ${signed(x.ab![a]!)}`).join(', ');
     const abil = ABILITIES.map(
       (a) => `<tr><th class="cs-lab" title="${AB_NAME[a]}">${a.toUpperCase()}</th>
-  <td>${inp(`abilities.${a}.base`, 'num', 'class="cs-num"')}</td><td>${inp(`abilities.${a}.bonus`, 'num', 'class="cs-num"')}</td>
-  <td class="s5-o" title="${esc(fromAb(a))}">${g.ab[a] ? signed(g.ab[a]) : '—'}</td>
-  <td class="s5-o s5-big">${out(`scores.${a}`)}</td><td class="s5-o s5-big">${out(`mods.${a}`, true)}</td>
-  <td class="s5-c">${g.saves[a] ? `<input type="checkbox" checked disabled title="From ${esc(g.saves[a])}" aria-label="${AB_NAME[a]} save proficiency, from ${esc(g.saves[a])}" />` : chk(`saves.${a}`, `aria-label="${AB_NAME[a]} save proficiency"`)}</td><td class="s5-o">${out(`saves.${a}`, true)}</td></tr>`,
+  <td class="s5-o s5-big s5-sc">${out(`scores.${a}`)}${fxb(a, `${AB_NAME[a]} score`)}</td>
+  <td class="s5-roll">${rollo(`mods.${a}`, `${AB_NAME[a]} check`)}${fxb(`check:${a}`, `${AB_NAME[a]} checks`)}</td>
+  <td class="s5-c">${g.saves[a] ? `<input type="checkbox" checked disabled title="From ${esc(g.saves[a])}" aria-label="${AB_NAME[a]} save proficiency, from ${esc(g.saves[a])}" />` : chk(`saves.${a}`, `aria-label="${AB_NAME[a]} save proficiency"`)}</td>
+  <td class="s5-roll">${rollo(`saves.${a}`, `${AB_NAME[a]} save`)}${fxb(`save:${a}`, `${AB_NAME[a]} saves`)}</td>
+  <td class="s5-edit">${inp(`abilities.${a}.base`, 'num', `class="cs-num" aria-label="${AB_NAME[a]} base score"`)}</td><td class="s5-edit">${inp(`abilities.${a}.bonus`, 'num', `class="cs-num" aria-label="${AB_NAME[a]} other bonus"`)}</td>
+  <td class="s5-o s5-edit" title="${esc(fromAb(a))}">${g.ab[a] ? signed(g.ab[a]) : '—'}</td></tr>`,
     ).join('');
     const skills = SKILLS.map(
-      ([k, name, a]) => `<tr><td class="s5-c">${sel(`skills.${k}`, [['0', '—'], ['1', 'Prof'], ['2', 'Expert']])}</td><td class="s5-sk">${esc(name)} <small>${a.toUpperCase()}</small>${g.skills[k] ? ` <small class="s5-from" title="From ${esc(g.skills[k].from)}">${g.skills[k].expert ? 'expert' : 'prof'} · ${esc(g.skills[k].from)}</small>` : ''}</td>
-  <td>${inp(`skillMisc.${k}`, 'num', 'class="cs-num" aria-label="Misc"')}</td><td class="s5-o">${out(`skills.${k}`, true)}</td></tr>`,
+      ([k, name, a]) => `<tr><td class="s5-roll">${rollo(`skills.${k}`, name)}</td><td class="s5-sk">${esc(name)} <small>${a.toUpperCase()}</small>${g.skills[k] ? ` <small class="s5-from" title="From ${esc(g.skills[k].from)}">${g.skills[k].expert ? 'expert' : 'prof'} · ${esc(g.skills[k].from)}</small>` : ''}</td>
+  <td class="s5-c">${sel(`skills.${k}`, [['0', '—'], ['1', 'Prof'], ['2', 'Expert']])}</td><td class="s5-edit">${inp(`skillMisc.${k}`, 'num', 'class="cs-num" aria-label="Misc"')}</td><td>${fxb(`skill:${k}`, name)}</td></tr>`,
     ).join('');
     return sec(
       '02',
       'Abilities & skills',
-      `<div class="s5-two">
-<div><table class="cs-t s5-abil"><thead><tr><th></th><th>Base</th><th>Bonus</th><th title="From species, background, Ability Score Improvements and feats">Choices</th><th>Score</th><th>Mod</th><th>Save prof</th><th>Save</th></tr></thead><tbody>${abil}</tbody></table>
-<div class="cs-row s5-mini">${lab('Save misc', inp('saveMisc', 'num'))}<label class="cs-check">${chk('joat')}<span>Jack of All Trades (half proficiency on other checks)</span></label></div>
+      `<p class="s5-key">The <b>bold numbers</b> are what you add to the d20: a Strength check is d20 + <b>Check</b>, a Strength saving throw d20 + <b>Save</b>, a skill d20 + its <b>Roll</b>. Tap one to roll it. A spell or item that changes a number (“+2 Strength”, “advantage on Stealth”) goes in an effect: press ± next to that number.</p>
+<div class="s5-two">
+<div><table class="cs-t s5-abil"><thead><tr><th></th><th>Score</th><th>Check</th><th title="Proficient in this saving throw">Prof</th><th>Save</th><th class="s5-edit" title="Rolled or point-buy score">Base</th><th class="s5-edit" title="Any other permanent bonus">Other</th><th class="s5-edit" title="From species, background, Ability Score Improvements and feats">Choices</th></tr></thead><tbody>${abil}</tbody></table>
+<div class="cs-row s5-mini s5-edit">${lab('Save misc', inp('saveMisc', 'num'))}<label class="cs-check">${chk('joat')}<span>Jack of All Trades (half proficiency on other checks)</span></label></div>
 <p class="cs-hint" data-dyn="abhint"></p>
 <dl class="s5-pass"><div><dt>Passive Perception</dt><dd>${out('passive.perception')}</dd></div><div><dt>Passive Investigation</dt><dd>${out('passive.investigation')}</dd></div><div><dt>Passive Insight</dt><dd>${out('passive.insight')}</dd></div></dl></div>
-<div><table class="cs-t s5-skills"><thead><tr><th>Prof</th><th>Skill</th><th>Misc</th><th>Total</th></tr></thead><tbody>${skills}</tbody></table></div>
+<div><table class="cs-t s5-skills"><thead><tr><th>Roll</th><th>Skill</th><th>Prof</th><th class="s5-edit">Misc</th><th></th></tr></thead><tbody>${skills}</tbody></table></div>
 </div>`,
     );
   };
@@ -308,31 +368,48 @@ ${drawGrantedProfs()}`,
     return parts.length ? `<p class="cs-hint">Also from your choices: ${parts.map(([k, v]) => `${k}: ${esc(v.join(', '))}`).join('. ')}.</p>` : '';
   };
 
+  // What a list of modifiers does, in words ("AC +1, all saves +1, advantage on Stealth").
+  const fxText = (mods: EffMod[]) =>
+    mods
+      .map((m) => {
+        const t = (FX_TARGETS.find(([k]) => k === m.target)?.[1] ?? m.target).replace(/ score$/, '');
+        return m.kind === 'bonus' ? `${t} ${signed(m.value)}` : m.kind === 'set' ? `${t} ${m.value}` : `${m.kind === 'adv' ? 'advantage' : 'disadvantage'} on ${t}`;
+      })
+      .join(', ');
+  const GROUPS: [string, string, Item['kind'][]][] = [
+    ['Weapons', 'Wielded', ['weapon']], ['Armor & shields', 'Worn', ['armor', 'shield']], ['Magic items', 'Worn', ['magic']], ['Gear, tools & supplies', 'Packed', ['gear']],
+  ];
   const drawGear = () => {
-    const rows = sh.inventory
-      .map(
-        (it, i) => `<tr>
-  <td class="s5-c">${chk(`inventory.${i}.equipped`, 'aria-label="Equipped"')}</td>
-  <td>${it.slug ? `<span class="s5-iname">${link(it.kind === 'magic' ? 'magic' : 'equipment', it.slug, it.name)}</span>` : inp(`inventory.${i}.name`)}</td>
-  <td>${sel(`inventory.${i}.kind`, [['gear', 'Gear'], ['weapon', 'Weapon'], ['armor', 'Armor'], ['shield', 'Shield'], ['magic', 'Magic item']])}</td>
+    const row = (it: Item, i: number, use: string) => {
+      const active = it.equipped && (!it.attune || it.attuned);
+      const mods = it.mods
+        .map((m, j) => `<div class="s5-fxmod">${sel(`inventory.${i}.mods.${j}.target`, FX_TARGETS)}${sel(`inventory.${i}.mods.${j}.kind`, FX_KINDS)}${m.kind === 'bonus' || m.kind === 'set' ? inp(`inventory.${i}.mods.${j}.value`, 'num', 'class="cs-num" aria-label="Value"') : ''}<button type="button" class="cmp-btn s5-x" data-delimod="${i}.${j}" aria-label="Remove effect">×</button></div>`)
+        .join('');
+      return `<tr class="${active && it.mods.length ? 'is-active' : ''}">
+  <td class="s5-c"><label class="s5-use">${chk(`inventory.${i}.equipped`, `aria-label="${use}"`)}<span>${use}</span></label></td>
+  <td class="s5-itemc">${it.slug ? `<span class="s5-iname">${link(it.kind === 'magic' ? 'magic' : 'equipment', it.slug, it.name)}</span>` : inp(`inventory.${i}.name`, 'text', 'placeholder="Item name" aria-label="Item"')}
+    ${it.mods.length ? `<span class="s5-ifx${active ? '' : ' is-off'}" title="${active ? 'Applies now' : it.attune && !it.attuned ? 'Applies once attuned and worn' : 'Applies while worn'}">${esc(fxText(it.mods))}</span>` : ''}
+    ${it.kind === 'armor' || it.kind === 'shield' ? `<span class="s5-iac">AC ${esc(it.ac || (it.kind === 'shield' ? '+2' : '—'))}${it.acBonus ? ` ${signed(it.acBonus)}` : ''}</span>` : ''}
+    <div class="s5-edit s5-imods">${mods}<div class="s5-fx-f">${it.kind === 'armor' || it.kind === 'shield' ? lab('Base AC', inp(`inventory.${i}.ac`, 'text', 'placeholder="14 + Dex (max 2)"')) + lab('Magic +AC', inp(`inventory.${i}.acBonus`, 'num', 'class="cs-num"')) : ''}<button type="button" class="cmp-btn" data-addimod="${i}">+ Effect</button><label class="cs-check">${chk(`inventory.${i}.attune`)}<span>Needs attunement</span></label>${sel(`inventory.${i}.kind`, [['gear', 'Gear'], ['weapon', 'Weapon'], ['armor', 'Armor'], ['shield', 'Shield'], ['magic', 'Magic item']])}</div></div>
+    ${it.notes ? `<small class="s5-inote">${esc(it.notes)}</small>` : ''}<div class="s5-edit">${inp(`inventory.${i}.notes`, 'text', 'placeholder="Notes" aria-label="Notes"')}</div></td>
+  <td class="s5-c">${it.attune ? `<label class="s5-use">${chk(`inventory.${i}.attuned`, 'aria-label="Attuned"')}<span>Attuned</span></label>` : ''}</td>
   <td>${inp(`inventory.${i}.qty`, 'num', 'class="cs-num" aria-label="Quantity"')}</td>
-  <td>${inp(`inventory.${i}.weight`, 'num', 'class="cs-num" aria-label="Weight each"')}</td>
-  <td>${inp(`inventory.${i}.ac`, 'text', 'placeholder="AC" aria-label="Armor class"')}</td>
-  <td>${inp(`inventory.${i}.acBonus`, 'num', 'class="cs-num" aria-label="AC bonus"')}</td>
-  <td class="s5-c">${chk(`inventory.${i}.attuned`, 'aria-label="Attuned"')}</td>
-  <td>${inp(`inventory.${i}.notes`)}</td>
-  <td>${del('inventory', i)}</td>
-</tr>`,
-      )
-      .join('');
+  <td>${inp(`inventory.${i}.weight`, 'num', 'class="cs-num" aria-label="Weight each (lb)"')}</td>
+  <td class="s5-edit">${del('inventory', i)}</td>
+</tr>`;
+    };
+    const groups = GROUPS.map(([title, use, kinds]) => {
+      const rows = sh.inventory.map((it, i) => (kinds.includes(it.kind) ? row(it, i, use) : '')).join('');
+      return rows ? `<h3 class="s5-lv">${esc(title)}</h3><div class="s5-scroll"><table class="cs-t s5-inv"><thead><tr><th>Use</th><th>Item</th><th>Attune</th><th>Qty</th><th>Lb</th><th class="s5-edit"></th></tr></thead><tbody>${rows}</tbody></table></div>` : '';
+    }).join('');
     return sec(
       '08',
       'Equipment',
-      `<div class="s5-scroll"><table class="cs-t s5-inv"><thead><tr><th>Worn</th><th>Item</th><th>Kind</th><th>Qty</th><th>Lb each</th><th>AC</th><th>AC bonus</th><th>Attuned</th><th>Notes</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="10" class="s5-empty">Nothing carried yet.</td></tr>'}</tbody></table></div>
-<div class="cs-adds"><button type="button" class="cmp-btn cs-primary" data-pick="equipment">+ Equipment</button><button type="button" class="cmp-btn" data-pick="magic">+ Magic item</button><button type="button" class="cmp-btn" data-add="inventory">+ Item</button></div>
-<div class="cs-row s5-money">${(['cp', 'sp', 'ep', 'gp', 'pp'] as const).map((k) => lab(k.toUpperCase(), inp(`money.${k}`, 'num'))).join('')}
+      `<div class="cs-adds s5-gear-adds"><button type="button" class="cmp-btn cs-primary" data-act="add-items">+ Add items</button><button type="button" class="cmp-btn" data-add="inventory">+ Custom item</button></div>
+${groups || '<p class="s5-empty">Nothing carried yet. “+ Add items” finds weapons, armor, gear, tools and magic items.</p>'}
+<div class="cs-row s5-money">${(['cp', 'sp', 'ep', 'gp', 'pp'] as const).map((k) => lab(k.toUpperCase(), inp(`money.${k}`, 'num'), `cs-coin cs-coin-${k}`)).join('')}
   ${lab('Carried (lb)', `<output data-o="carry.weight"></output>`)}${lab('Capacity (lb)', `<output data-o="carry.capacity"></output>`)}${lab('Attuned', `<output data-o-att></output>`)}</div>
-<p class="cs-hint">Worn armour, a shield and worn items with an AC bonus count toward armour class.</p>`,
+<p class="cs-hint">Tick Worn/Wielded for what the character has on: worn armour and shield set the armour class, and an item’s effects apply while it is worn (and attuned, if it needs attunement). Magic items from the Codex come with the effects the sheet can count.</p>`,
     );
   };
 
@@ -391,7 +468,8 @@ ${drawGrantedProfs()}`,
     return sec(
       '04',
       'Effects',
-      `${rows || '<p class="s5-empty">No effects. Add one for a spell, item, mutagen or condition.</p>'}
+      `${rows || '<p class="s5-empty">No effects. Add one for a spell, item, mutagen or condition, or press ± next to any number.</p>'}
+${sh.inventory.some((i) => i.mods.length) ? `<h3 class="s5-lv">From items</h3><ul class="s5-itemfx">${sh.inventory.filter((i) => i.mods.length).map((i) => { const on = i.equipped && (!i.attune || i.attuned); return `<li class="${on ? '' : 'is-off'}"><b>${esc(i.name)}</b> ${esc(fxText(i.mods))} <small>${on ? 'applies now' : i.attune && !i.attuned ? 'needs attunement (Gear tab)' : 'not worn (Gear tab)'}</small></li>`; }).join('')}</ul>` : ''}
 <div class="cs-adds"><button type="button" class="cmp-btn cs-primary" data-add="effects">+ Effect</button>${mut}</div>
 <p class="cs-hint">Switched-on effects change the numbers they target. A changed number is outlined; ▲ marks advantage, ▼ disadvantage. Hover it for the effects behind it.</p>`,
     );
@@ -408,22 +486,24 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
   // ------------------------------------------------------------------------------------------ totals
   function recalc() {
     d = derive(sh);
-    form.querySelectorAll<HTMLOutputElement>('[data-o]').forEach((o) => {
+    root.querySelectorAll<HTMLOutputElement>('[data-o]').forEach((o) => {
       const v = getAt(d, o.dataset.o!);
       o.textContent = v == null ? '' : o.hasAttribute('data-sg') && typeof v === 'number' ? signed(v) : String(v);
     });
-    const q = (s: string) => form.querySelector<HTMLElement>(s);
-    q('[data-o-name]')!.textContent = sh.header.name || 'Unnamed character';
-    q('[data-o-line]')!.textContent = [
+    const q = (s: string) => root.querySelector<HTMLElement>(s);
+    const setT = (s: string, t: string) => root.querySelectorAll<HTMLElement>(s).forEach((e) => (e.textContent = t));
+    setT('[data-o-name]', sh.header.name || 'Unnamed character');
+    setT('[data-o-line]', [
       sh.species.name, sh.classes.filter((c) => c.levels > 0).map((c) => `${c.name || 'Class'}${c.subclass ? ` (${c.subclass})` : ''} ${c.levels}`).join(' / '),
-      sh.background.name, `${sh.ruleset} rules`,
-    ].filter(Boolean).join(' · ');
-    q('[data-o-hp]')!.textContent = `${sh.combat.hp}/${d.hpMax}${sh.combat.tempHp ? ` +${sh.combat.tempHp}` : ''}`;
-    q('[data-o-speed]')!.textContent = `${d.speed} ft`;
-    markFx(q('[data-o-speed]')!, 'speed');
-    form.querySelectorAll<HTMLElement>('[data-o]').forEach((o) => markFx(o, o.dataset.o!));
-    q('[data-o-dc]')!.textContent = d.casting.length ? [...new Set(d.casting.map((c) => c.dc))].join(' / ') : '—';
-    q('[data-o-att]')!.textContent = `${sh.inventory.filter((i) => i.attuned).length}/3`;
+      sh.background.name,
+    ].filter(Boolean).join(' · '));
+    setT('[data-o-speed2]', `${d.speed} ft`);
+    root.querySelectorAll<HTMLElement>('[data-o-speed2]').forEach((e) => markFx(e, 'speed'));
+    root.querySelectorAll<HTMLElement>('[data-o]').forEach((o) => markFx(o, o.dataset.o!));
+    setT('[data-o-dc2]', d.casting.length ? [...new Set(d.casting.map((c) => c.dc))].join(' / ') : '—');
+    hero();
+    const att = q('[data-o-att]');
+    if (att) att.textContent = `${sh.inventory.filter((i) => i.attuned).length}/3`;
     form.querySelector<HTMLInputElement>('[data-f="combat.hp"]')?.classList.toggle('is-bad', sh.combat.hp > d.hpMax + 0 && sh.combat.hpMaxOverride === null && d.hpMax > 0);
 
     dyn('notes', d.notes, () => d.notes.map((n) => `<li class="is-warn">${esc(n)}</li>`).join(''));
@@ -479,6 +559,48 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
   }
 
   // A block redrawn only when what it shows changes (so typing into it keeps focus).
+  /** The hero's parts that are not plain numbers: hit point bar, portrait, tags, save proficiency dots. */
+  function hero() {
+    const c = sh.combat;
+    const max = Math.max(1, d.hpMax);
+    const now = heroEl.querySelector('[data-hp-now]');
+    if (!now) return;
+    now.textContent = String(c.hp);
+    heroEl.querySelector('[data-hp-max]')!.textContent = String(d.hpMax);
+    const bar = heroEl.querySelector<HTMLElement>('[data-hp-bar]')!;
+    const pct = Math.max(0, Math.min(100, (c.hp / max) * 100));
+    bar.style.setProperty('--hp', `${pct}%`);
+    bar.style.setProperty('--tmp', `${Math.min(100 - pct, (c.tempHp / max) * 100)}%`);
+    bar.dataset.state = c.hp <= 0 ? 'down' : pct <= 25 ? 'low' : pct < 100 ? 'hurt' : 'ok';
+    bar.setAttribute('aria-valuenow', String(c.hp));
+    bar.setAttribute('aria-valuemax', String(d.hpMax));
+    const sub = [c.tempHp ? `<span class="is-tmp">+${c.tempHp} temp</span>` : '', c.hp <= 0 ? `<span class="is-down">Down · death saves ✓${c.deathOk} ✗${c.deathFail}</span>` : '', c.exhaustion ? `<span>Exhaustion ${c.exhaustion}</span>` : '',
+      ...d.hitDice.map((h) => `<span>d${h.die} ${h.total - h.spent}/${h.total}</span>`)].filter(Boolean);
+    const subEl = heroEl.querySelector<HTMLElement>('[data-hp-sub]')!;
+    subEl.innerHTML = sub.join('');
+    subEl.hidden = !sub.length;
+    const p = heroEl.querySelector<HTMLElement>('[data-portrait]')!;
+    p.style.backgroundImage = sh.header.portrait ? `url("${sh.header.portrait.replace(/["\\\n]/g, '')}")` : '';
+    p.classList.toggle('has-img', !!sh.header.portrait);
+    for (const a of ABILITIES) {
+      heroEl.querySelector(`[data-save-prof="${a}"]`)?.classList.toggle('is-on', !!(sh.saves[a] || d.granted.saves[a]));
+      const tile = heroEl.querySelector(`[data-ab="${a}"]`);
+      const f = d.fx[a];
+      tile?.classList.toggle('is-boosted', !!f && (f.bonus > 0 || f.set > 0));
+      tile?.classList.toggle('is-drained', !!f && f.bonus < 0);
+    }
+    const fx = [
+      ...sh.effects.filter((e) => e.on && e.mods.length).map((e) => [e.name || 'Effect', 'Effect'] as const),
+      ...sh.inventory.filter((i) => i.mods.length && i.equipped && (!i.attune || i.attuned)).map((i) => [i.name, 'Item'] as const),
+    ];
+    const tags = [
+      `<li><small>Prof.</small>${signed(d.pb)}</li>`,
+      sh.combat.inspiration ? `<li class="is-gold"><small>Inspiration</small>★</li>` : '',
+      ...fx.map(([n, k]) => `<li class="is-gold s5-fxtag"><small>${k}</small>${esc(n)}</li>`),
+    ];
+    heroEl.querySelector('[data-hero-tags]')!.innerHTML = tags.join('');
+  }
+
   /** Outline a number that effects change, mark advantage/disadvantage, and name the effects in its tooltip. */
   function markFx(el: HTMLElement, path: string) {
     const keys = fxKeys(path);
@@ -587,7 +709,9 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
     rev = r.rev;
     locked = r.locked;
     applyLock();
+    setMode((localStorage.getItem('cs5-mode') as 'play' | 'edit' | null) ?? (sh.classes.length ? 'play' : 'edit'));
     draw();
+    heroEl.classList.add('is-in');
     status(`Saved ${when(r.updated)}`);
     if (!rulesCache)
       rules()
@@ -621,7 +745,12 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
     if (!path || (el.type !== 'checkbox' && el.tagName !== 'SELECT')) return;
     setField(el, path);
     // The rules set and the classes table change what other sections show.
-    changed(path === 'ruleset' || /^classes\./.test(path) || /^effects\.\d+\.(on|mods)/.test(path));
+    const eq = /^inventory\.(\d+)\.equipped$/.exec(path);
+    if (eq) {
+      const it = sh.inventory[Number(eq[1])];
+      if (it?.equipped && (it.kind === 'armor' || it.kind === 'shield')) for (const o of sh.inventory) if (o !== it && o.kind === it.kind) o.equipped = false;
+    }
+    changed(path === 'ruleset' || /^classes\./.test(path) || /^effects\.\d+\.(on|mods)/.test(path) || /^inventory\.\d+\.(equipped|attuned|attune|kind|mods)/.test(path) || /^attacks\./.test(path));
   });
   function setField(el: HTMLInputElement, path: string) {
     // At full hit points, a hand edit that raises the maximum (levels, hit die, Con) keeps them full.
@@ -661,6 +790,30 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
       if (wasFull) sh.combat.hp = derive(sh).hpMax;
       return changed(true);
     }
+    const roll = t.closest<HTMLElement>('[data-roll]');
+    if (roll) return rollFor(roll);
+    const fa = t.closest<HTMLElement>('[data-fx-add]')?.dataset.fxAdd;
+    if (fa) return quickEffect(fa);
+    const hq = t.closest<HTMLElement>('[data-hq]')?.dataset.hq;
+    if (hq) return hpChange(hq, heroEl.querySelector<HTMLInputElement>('[data-hq-amt]')!);
+    const mode = t.closest<HTMLElement>('[data-mode]')?.dataset.mode;
+    if (mode) return setMode(mode as 'play' | 'edit', true);
+    const tab = t.closest<HTMLElement>('[data-tab-link]')?.dataset.tabLink;
+    if (tab) {
+      e.preventDefault();
+      return setTab(tab, true);
+    }
+    const aim = t.closest<HTMLElement>('[data-addimod]')?.dataset.addimod;
+    if (aim != null) {
+      sh.inventory[Number(aim)]?.mods.push({ target: 'ac', kind: 'bonus', value: 1 });
+      return changed(true);
+    }
+    const dim = t.closest<HTMLElement>('[data-delimod]')?.dataset.delimod;
+    if (dim != null) {
+      const [i, j] = dim.split('.').map(Number);
+      sh.inventory[i]?.mods.splice(j, 1);
+      return changed(true);
+    }
     const am = t.closest<HTMLElement>('[data-addmod]')?.dataset.addmod;
     if (am != null) {
       sh.effects[Number(am)]?.mods.push({ target: 'ac', kind: 'bonus', value: 1 });
@@ -681,22 +834,7 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
     const pick = t.closest<HTMLElement>('[data-pick]')?.dataset.pick;
     if (pick) return pickFromCodex(pick);
     const q = t.closest<HTMLElement>('[data-hpq-act]')?.dataset.hpqAct;
-    if (q) {
-      const box = form.querySelector<HTMLInputElement>('[data-hpq]')!;
-      const amt = Math.max(0, Math.trunc(Number(box.value) || 0));
-      if (!amt) return;
-      const c = sh.combat;
-      if (q === 'dmg') {
-        const fromTemp = Math.min(c.tempHp, amt);
-        c.tempHp -= fromTemp;
-        c.hp = Math.max(0, c.hp - (amt - fromTemp));
-      } else {
-        c.hp = Math.min(d.hpMax, c.hp + amt);
-        if (c.hp > 0) c.deathOk = c.deathFail = 0;
-      }
-      box.value = '';
-      return changed(true);
-    }
+    if (q) return hpChange(q, form.querySelector<HTMLInputElement>('[data-hpq]')!);
     const act = t.closest<HTMLElement>('[data-act]')?.dataset.act;
     if (!act) return;
     if (act === 'long-rest') {
@@ -726,6 +864,8 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
       return changed(true);
     }
     if (act === 'features') return addFeatures();
+    if (act === 'add-items') return addItems();
+    if (act === 'portrait') return portraitDialog();
     if (act === 'export') return exportJson();
     if (act === 'history') return history();
     if (act === 'pin') return pinDialog();
@@ -745,6 +885,242 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
       loaded(await api.get(id));
     }
   });
+
+  function hpChange(q: string, box: HTMLInputElement) {
+    const amt = Math.max(0, Math.trunc(Number(box.value) || 0));
+    if (!amt || readonly) return;
+    const c = sh.combat;
+    if (q === 'dmg') {
+      const fromTemp = Math.min(c.tempHp, amt);
+      c.tempHp -= fromTemp;
+      c.hp = Math.max(0, c.hp - (amt - fromTemp));
+    } else {
+      c.hp = Math.min(d.hpMax, c.hp + amt);
+      if (c.hp > 0) c.deathOk = c.deathFail = 0;
+    }
+    box.value = '';
+    const card = heroEl.querySelector('[data-hpc]');
+    card?.classList.remove('is-damage', 'is-heal');
+    void (card as HTMLElement | null)?.offsetWidth;
+    card?.classList.add(q === 'dmg' ? 'is-damage' : 'is-heal');
+    changed();
+  }
+
+  // ------------------------------------------------------------------------------------------ rolls
+  let toastTimer = 0;
+  function toast(html: string, ms = 8000) {
+    toastEl.innerHTML = `<p>${html}</p><button type="button" class="cs-toast-x" data-toast-x aria-label="Dismiss">×</button>`;
+    toastEl.hidden = false;
+    toastEl.classList.remove('is-in');
+    void toastEl.offsetWidth;
+    toastEl.classList.add('is-in');
+    clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => (toastEl.hidden = true), ms);
+  }
+  toastEl.addEventListener('click', (e) => {
+    if ((e.target as HTMLElement).closest('[data-toast-x]')) toastEl.hidden = true;
+  });
+  const d20 = () => 1 + Math.floor(Math.random() * 20);
+  /** Roll dice like "2d6 + 3 slashing" (the number parts); null when there is nothing to roll. */
+  const rollDice = (text: string) => {
+    const m = /(\d*)d(\d+)\s*(?:([+−-])\s*(\d+))?/.exec(text.replace(/−/g, '-'));
+    if (!m) return null;
+    const n = Number(m[1] || 1), sides = Number(m[2]);
+    const dice = Array.from({ length: Math.min(n, 40) }, () => 1 + Math.floor(Math.random() * sides));
+    const plus = m[4] ? (m[3] === '+' ? 1 : -1) * Number(m[4]) : 0;
+    return { dice, plus, total: dice.reduce((t, x) => t + x, 0) + plus };
+  };
+  function rollFor(b: HTMLElement) {
+    const path = b.dataset.roll!;
+    const bonus = Number(getAt(d, path) ?? 0);
+    const name = b.dataset.rollName || 'Roll';
+    const f = fxFor(d.fx, fxKeys(path));
+    const mode = f.adv && !f.dis ? 'adv' : f.dis && !f.adv ? 'dis' : '';
+    const a = d20(), c = d20();
+    const die = mode === 'adv' ? Math.max(a, c) : mode === 'dis' ? Math.min(a, c) : a;
+    const dieHtml = (x: number, kept = true) => `<span class="cs-die${x === 20 ? ' is-20' : x === 1 ? ' is-1' : ''}${kept ? '' : ' is-drop'}">${x}</span>`;
+    const dice = mode ? `${dieHtml(a, a === die)}${dieHtml(c, c === die && a !== die)}` : dieHtml(a);
+    let html = `<span class="cs-tumble is-rolling">${gi('d20')}</span><b>${esc(name)}</b> ${dice} ${esc(signed(bonus))} = <b>${die + bonus}</b>`;
+    if (mode) html += ` <i>${mode === 'adv' ? 'advantage' : 'disadvantage'}</i>`;
+    if (die === 20 || die === 1) html += ` <i>natural ${die}</i>`;
+    const di = b.dataset.dmg;
+    if (di != null) {
+      const dmg = String(getAt(d, `attacks.${di}.dmg`) ?? '');
+      const r = rollDice(dmg);
+      if (r) html += ` <span class="cs-sep">·</span> damage ${r.dice.map((x) => `<span class="cs-die">${x}</span>`).join('')}${r.plus ? ` ${signed(r.plus)}` : ''} = <b>${r.total}</b>${die === 20 ? ' <i>crit: roll the dice again</i>' : ''}`;
+    }
+    toast(html);
+  }
+
+  // ------------------------------------------------------------------------------------------ effects in one step
+  async function quickEffect(target: string) {
+    if (readonly) return status('Unlock the sheet to add effects', true);
+    const what = FX_TARGETS.find(([k]) => k === target)?.[1] ?? target;
+    const isAb = (ABILITIES as readonly string[]).includes(target);
+    const wrap = document.createElement('div');
+    wrap.className = 's5-qfx';
+    wrap.innerHTML = `<p class="cs-hint">An effect changes a number while it is on, and is listed on the Effects tab, where it can be switched off or removed. The base score stays as it is.</p>
+<label class="cs-hf"><input name="name" placeholder="e.g. Bull’s Strength, Bless, Ring of Protection" /><span>What is it?</span></label>
+<div class="cs-row"><label class="cs-hf"><select name="target">${FX_TARGETS.map(([k, l]) => `<option value="${k}"${k === target ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select><span>Changes</span></label>
+<label class="cs-hf"><select name="kind"><option value="bonus">Bonus (+ or −)</option><option value="adv">Advantage</option><option value="dis">Disadvantage</option>${isAb ? '<option value="set">Sets the score to</option>' : ''}</select><span>How</span></label>
+<label class="cs-hf"><input name="value" inputmode="numeric" value="${isAb ? 2 : 1}" /><span>By (bonus) or to (score)</span></label></div>`;
+    const v = await ask(root, `Add an effect on ${what}`, wrap, 'Add effect');
+    if (!v) return;
+    const kind = (['bonus', 'adv', 'dis', 'set'].includes(v.kind) ? v.kind : 'bonus') as EffMod['kind'];
+    const value = Math.trunc(Number(v.value.replace('−', '-')) || 0);
+    if ((kind === 'bonus' || kind === 'set') && !value) return status('No effect added: give a number', true);
+    const label = v.name.trim() || `${what} ${kind === 'bonus' ? signed(value) : kind === 'set' ? value : kind === 'adv' ? 'advantage' : 'disadvantage'}`;
+    sh.effects.push({ name: label, on: true, note: '', mods: [{ target: v.target || target, kind, value }] });
+    changed(true);
+    status(`Effect added: ${label}. Switch it off on the Effects tab.`);
+  }
+
+  // ------------------------------------------------------------------------------------------ portrait
+  async function setPortrait(image: Blob, linkUrl = '') {
+    try {
+      const bmp = await createImageBitmap(image);
+      const k = Math.min(1, 480 / Math.min(bmp.width, bmp.height), 1000 / Math.max(bmp.width, bmp.height));
+      const c = Object.assign(document.createElement('canvas'), { width: Math.round(bmp.width * k), height: Math.round(bmp.height * k) });
+      const g = c.getContext('2d')!;
+      g.fillStyle = '#151515';
+      g.fillRect(0, 0, c.width, c.height);
+      g.drawImage(bmp, 0, 0, c.width, c.height);
+      sh.header.portrait = c.toDataURL('image/jpeg', 0.82);
+      sh.header.portraitUrl = linkUrl;
+      changed(true);
+      return true;
+    } catch {
+      status('That image could not be read', true);
+      return false;
+    }
+  }
+  async function portraitDialog() {
+    if (readonly) return;
+    const wrap = document.createElement('div');
+    wrap.innerHTML = `<label class="cs-hf"><input name="url" type="url" inputmode="url" placeholder="https://i.imgur.com/…" value="${esc(sh.header.portraitUrl)}" /><span>Image link</span></label>
+<p class="cs-row"><label class="cmp-btn cs-upload">Upload an image<input type="file" accept="image/*" data-pfile hidden /></label>${sh.header.portrait ? '<button type="button" class="cmp-btn" data-pclear>Remove portrait</button>' : ''}</p>
+<p class="cs-hint">The image is scaled down and kept in the sheet.</p>`;
+    const dlg = root.querySelector<HTMLDialogElement>('[data-dlg]')!;
+    wrap.querySelector<HTMLInputElement>('[data-pfile]')!.addEventListener('change', async (e) => {
+      const f = (e.target as HTMLInputElement).files?.[0];
+      if (f && (await setPortrait(f))) dlg.close('cancel');
+    });
+    wrap.querySelector('[data-pclear]')?.addEventListener('click', () => {
+      sh.header.portrait = sh.header.portraitUrl = '';
+      changed(true);
+      dlg.close('cancel');
+    });
+    const v = await ask(root, 'Portrait', wrap, 'Load link');
+    const url = v?.url?.trim();
+    if (!url) return;
+    status('Loading the portrait…');
+    try {
+      const r = await fetch(`/api/portrait?url=${encodeURIComponent(url)}`);
+      if (!r.ok) throw new Error((await r.json().catch(() => null))?.error ?? `The link could not be loaded (${r.status}).`);
+      if (await setPortrait(await r.blob(), url)) status('Portrait loaded');
+    } catch (e: any) {
+      status(`No portrait: ${e.message}`, true);
+    }
+  }
+
+  // ------------------------------------------------------------------------------------------ mode, tabs
+  function setMode(m: 'play' | 'edit', user = false) {
+    root.classList.toggle('is-play', m === 'play');
+    root.classList.toggle('is-edit', m === 'edit');
+    root.querySelectorAll<HTMLElement>('[data-mode]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === m)));
+    if (user) localStorage.setItem('cs5-mode', m);
+  }
+  function setTab(t: string, user = false) {
+    const ok = root.querySelector(`[data-tab-link="${t}"]`) ? t : 'combat';
+    form.dataset.view = ok;
+    root.querySelectorAll<HTMLElement>('[data-tab-link]').forEach((a) => (a.dataset.tabLink === ok ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
+    if (user) {
+      window.history.replaceState(null, '', `${location.pathname}${location.search}#tab-${ok}`);
+      form.classList.remove('is-wipe');
+      void form.offsetWidth;
+      form.classList.add('is-wipe');
+    }
+  }
+  setTab(/^#tab-(\w+)/.exec(location.hash)?.[1] ?? 'combat');
+
+  // ------------------------------------------------------------------------------------------ adding items
+  const ITEM_CATS: [string, string, (x: any) => boolean][] = [
+    ['weapon', 'Weapons', (x) => x.category === 'weapon'],
+    ['armor', 'Armor', (x) => x.category === 'armor'],
+    ['shield', 'Shields', (x) => x.category === 'shield'],
+    ['gear', 'Gear', (x) => x.category === 'gear'],
+    ['tool', 'Tools', (x) => x.category === 'tool'],
+    ['magic', 'Magic items', (x) => x.rarity !== undefined],
+  ];
+  async function addItems() {
+    const R = await getRules();
+    if (!R) return;
+    const all = [...R.equipment, ...R.magic.map((m: any) => ({ ...m, rarity: m.rarity ?? '' }))];
+    const wrap = document.createElement('div');
+    wrap.innerHTML = `<div class="s5-cats" role="tablist">${[['all', 'All'], ...ITEM_CATS.map(([k, l]) => [k, l])].map(([k, l], i) => `<button type="button" class="cmp-btn${i ? '' : ' is-on'}" data-cat="${k}">${l}</button>`).join('')}</div>
+<div class="cs-cx"><input type="search" placeholder="Search items" aria-label="Search" data-q /><label class="cs-check s5-both"><input type="checkbox" data-both /><span>Both rule sets</span></label></div>
+<p class="s5-added" data-added hidden></p><ul class="cs-cx-list s5-items" data-res></ul>`;
+    const q = wrap.querySelector<HTMLInputElement>('[data-q]')!;
+    const both = wrap.querySelector<HTMLInputElement>('[data-both]')!;
+    const res = wrap.querySelector<HTMLElement>('[data-res]')!;
+    const addedEl = wrap.querySelector<HTMLElement>('[data-added]')!;
+    let cat = 'all';
+    const added: string[] = [];
+    const detail = (x: any) =>
+      x.rarity !== undefined
+        ? [x.type, x.rarity, x.attunement && 'attunement'].filter(Boolean).join(' · ')
+        : [x.subcategory || x.category, x.armor_class && `AC ${x.armor_class}`, x.damage, x.properties, x.cost, x.weight ? `${x.weight} lb` : ''].filter(Boolean).join(' · ');
+    const show = () => {
+      const words = q.value.toLowerCase().split(/\s+/).filter(Boolean);
+      const test = ITEM_CATS.find(([k]) => k === cat)?.[2] ?? (() => true);
+      const ql = q.value.trim().toLowerCase();
+      const rank = (x: any) => { const nm = x.name.toLowerCase(); return nm === ql ? 0 : nm.startsWith(ql) ? 1 : 2; };
+      const hits = all
+        .filter((x) => (both.checked || x.rs === sh.ruleset) && test(x) && words.every((w) => x.name.toLowerCase().includes(w)))
+        .sort((a, b) => rank(a) - rank(b) || (a.rs === sh.ruleset ? 0 : 1) - (b.rs === sh.ruleset ? 0 : 1))
+        .slice(0, 200);
+      res.innerHTML = hits.length
+        ? hits.map((x) => `<li><button type="button" data-slug="${esc(x.slug)}" data-mg="${x.rarity !== undefined ? 1 : ''}"><span>${esc(x.name)}${x.rs !== sh.ruleset ? ` <small>(${esc(x.rs)})</small>` : ''}</span><small>${esc(detail(x))}</small><em>+ Add</em></button></li>`).join('')
+        : '<li class="s5-empty">Nothing found.</li>';
+    };
+    wrap.addEventListener('click', (e) => {
+      const c = (e.target as HTMLElement).closest<HTMLElement>('[data-cat]');
+      if (c) {
+        cat = c.dataset.cat!;
+        wrap.querySelectorAll('[data-cat]').forEach((b) => b.classList.toggle('is-on', b === c));
+        return show();
+      }
+      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-slug]');
+      if (!b) return;
+      const x = all.find((y) => y.slug === b.dataset.slug && (y.rarity !== undefined) === !!b.dataset.mg);
+      if (!x) return;
+      if (x.rarity !== undefined) {
+        const { item, attack } = magicItemFromCodex(x);
+        sh.inventory.push(item);
+        if (attack) sh.attacks.push(attack);
+      } else {
+        const same = sh.inventory.find((it) => it.slug === x.slug && it.kind === 'gear');
+        if (same) same.qty += 1;
+        else {
+          const { item, attack } = itemFromCodex(x);
+          if (item.kind === 'armor' || item.kind === 'shield') for (const o of sh.inventory) if (o.kind === item.kind && o.equipped) o.equipped = false;
+          sh.inventory.push(item);
+          if (attack) sh.attacks.push(attack);
+        }
+      }
+      added.push(x.name);
+      addedEl.hidden = false;
+      addedEl.textContent = `Added: ${added.join(', ')}`;
+      b.classList.add('is-added');
+      changed();
+    });
+    q.addEventListener('input', show);
+    both.addEventListener('change', show);
+    show();
+    await ask(root, 'Add items', wrap, 'Done');
+    draw();
+    if (added.length) status(`Added ${added.length} item${added.length > 1 ? 's' : ''}`);
+  }
 
   // ------------------------------------------------------------------------------------------ the Codex
   async function pickFromCodex(kind: string) {
@@ -826,7 +1202,9 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
       if (attack) sh.attacks.push(attack);
     }
     if (kind === 'magic') {
-      sh.inventory.push({ name: x.name, slug: x.slug, kind: 'magic', qty: 1, weight: 0, equipped: false, ac: '', acBonus: 0, attuned: false, notes: [x.rarity, x.attunement && 'requires attunement'].filter(Boolean).join(', ') });
+      const { item, attack } = magicItemFromCodex(x);
+      sh.inventory.push(item);
+      if (attack) sh.attacks.push(attack);
     }
     changed(true);
     status(`Added ${x.name}`);
