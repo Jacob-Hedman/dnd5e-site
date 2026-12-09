@@ -1,0 +1,59 @@
+/* The 5e character sheet (src/pages/characters/sheet.astro). Builds on the sheet rules in global.css. */
+.s5-sheet { gap: 34px; }
+.s5-file .cs-head { margin-top: 8px; }
+.s5-pickf { grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
+.s5-pickf > span:last-child { grid-column: 1 / -1; }
+.s5-val { font: 600 17px var(--font-sans); border-bottom: 1px solid #000; padding: 3px 0; min-height: 1.6em; overflow-wrap: anywhere; }
+.s5-val a, .s5-sn a, .s5-iname a, .s5-classes td a { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--color-soft); }
+.s5-val a:hover, .s5-sn a:hover, .s5-iname a:hover, .s5-classes td a:hover { background: var(--color-sodium); }
+.s5-glance { margin-top: 16px; border: 2px solid #000; }
+.s5-glance > div { padding: 6px 10px; border-right: 1px solid #000; }
+.s5-glance > div:last-child { border-right: 0; }
+.s5-glance dt { font: 500 10.5px var(--font-mono); text-transform: uppercase; letter-spacing: .05em; color: var(--color-faint); }
+.s5-glance dd { margin: 0; }
+.s5-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+@media (max-width: 860px) { .s5-two { grid-template-columns: minmax(0, 1fr); } }
+.s5-o { text-align: center; font: 700 15px var(--font-sans); font-variant-numeric: tabular-nums; background: var(--color-surface); padding: 3px 4px !important; }
+.s5-big { font-size: 18px; }
+.s5-c { text-align: center; }
+.s5-sk { font-size: 14px; white-space: nowrap; }
+.s5-sk small { font: 500 10px var(--font-mono); color: var(--color-faint); }
+.s5-skills td:first-child { width: 86px; }
+.s5-skills td:nth-child(3) { width: 56px; }
+.s5-skills td:nth-child(4) { width: 56px; }
+.s5-abil td { width: 13%; }
+.s5-mini { margin-top: 8px; align-items: center; }
+.s5-mini > label:first-child { flex: 0 0 90px; }
+.s5-pass { display: flex; gap: 8px; margin: 10px 0 0; }
+.s5-pass > div { flex: 1; border: 2px solid #000; padding: 4px 8px; }
+.s5-pass dt { font: 500 10.5px var(--font-mono); text-transform: uppercase; color: var(--color-faint); }
+.s5-pass dd { margin: 0; font: 900 22px var(--font-sans); }
+.s5-combat { display: grid; gap: 14px; }
+.s5-bigout { display: block; font: 900 26px/1.2 var(--font-sans); font-variant-numeric: tabular-nums; }
+.s5-hpq { display: flex; gap: 4px; align-self: end; }
+.s5-hpq input { width: 90px !important; }
+.s5-hd, .s5-slots { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: end; }
+.s5-hd .cs-hf, .s5-slot { width: 120px; }
+.s5-hd-h { flex-basis: 100%; font: 600 11px var(--font-mono); text-transform: uppercase; letter-spacing: .06em; }
+.s5-slots { margin: 12px 0; }
+.s5-cast { max-width: 520px; }
+.s5-lv { margin: 16px 0 4px; font: 800 14px var(--font-sans); text-transform: uppercase; border-bottom: 2px solid #000; }
+.s5-spells td:first-child { width: 30px; }
+.s5-spells .s5-sn { font-weight: 700; }
+.s5-spells td:last-child, .s5-attacks td:last-child, .s5-inv td:last-child, .s5-classes td:last-child { width: 34px; }
+.s5-x { padding: 2px 7px; }
+.s5-x:hover { background: var(--color-red); color: #fff; }
+.s5-scroll { overflow-x: auto; }
+.s5-attacks { min-width: 900px; }
+.s5-inv { min-width: 860px; }
+.s5-attacks td:nth-child(4), .s5-inv td:nth-child(4), .s5-inv td:nth-child(5), .s5-inv td:nth-child(7) { width: 62px; }
+.s5-feat { border-bottom: 1px solid var(--color-soft); padding: 6px 0; display: grid; gap: 4px; }
+.s5-feat-h { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1.2fr) minmax(0, .7fr) auto; gap: 4px; }
+.s5-fname { font-weight: 700 !important; }
+.s5-profs, .s5-story { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 10px 16px; margin-top: 14px; }
+.s5-story + label, .s5-story + label + label { margin-top: 12px; }
+.s5-money > label { flex: 0 1 80px; }
+.s5-empty { color: var(--color-faint); font: 500 12px var(--font-mono); padding: 6px 0; }
+.s5-both { margin-left: 8px; white-space: nowrap; }
+.s5-ban-acts { display: inline-flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.cs-banner small { display: block; }

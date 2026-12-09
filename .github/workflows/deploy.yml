@@ -38,6 +38,7 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run test:gate # this site's password gate and gate tickets (scripts/gate-selftest.mjs)
       - run: npm run test:picker # the Codex gate itself (gate/selftest.mjs)
+      - run: npm run test:sheet # the 5e character sheet calculations (tests/sheet5e.test.ts)
       - run: npm run build # ends with the page security check (scripts/security-check.mjs)
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:

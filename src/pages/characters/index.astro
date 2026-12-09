@@ -1,0 +1,37 @@
+---
+// The shared character library: every sheet saved on the site (functions/api/characters).
+import Layout from '../../components/Layout.astro';
+---
+
+<Layout title="Characters" description="The shared 5e character library: character sheets for the group.">
+  <div class="cs-wrap" data-chars-page>
+    <header class="rb-head">
+      <h1>Characters</h1>
+      <p>The group’s D&amp;D 5e character sheets (2014 or 2024 rules). Everyone who can open the Codex can see them; a sheet with a PIN can only be changed with its PIN.</p>
+    </header>
+    <div class="ch-tools">
+      <button type="button" class="cmp-btn cs-primary" data-act="new">+ New character</button>
+      <label class="cmp-btn ch-import">Import JSON<input type="file" accept="application/json,.json" data-import hidden /></label>
+      <span class="cs-status" data-status aria-live="polite"></span>
+    </div>
+    <ul class="ch-list" data-list><li class="ch-empty">Loading…</li></ul>
+    <details class="ch-trash" data-trash>
+      <summary>Recently deleted</summary>
+      <p>Deleted sheets are kept and can be put back in the library. A sheet with a PIN needs its PIN.</p>
+      <ul class="ch-list" data-trash-list><li class="ch-empty">Loading…</li></ul>
+    </details>
+
+    <dialog class="cs-dlg" data-dlg>
+      <form method="dialog">
+        <h2 data-dlg-title></h2>
+        <div data-dlg-body></div>
+        <menu><button value="cancel" class="cmp-btn">Cancel</button><button value="ok" class="cmp-btn cs-primary" data-dlg-ok>OK</button></menu>
+      </form>
+    </dialog>
+  </div>
+</Layout>
+
+<script>
+  import { initCharacters } from '../../scripts/characters';
+  document.addEventListener('astro:page-load', initCharacters);
+</script>
