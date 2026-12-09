@@ -150,10 +150,7 @@ tr:hover td .s5-fxb, td .s5-fxb:focus-visible { opacity: 1; }
 .s5-imods { margin-top: 6px; }
 .s5-cats { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; }
 .s5-cats .is-on { background: #000; color: #fff; }
-.s5-items button { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
-.s5-items button > small { grid-column: 1; }
-.s5-items button > em { grid-column: 2; grid-row: 1 / span 2; align-self: center; font: 700 11px var(--font-mono); font-style: normal; text-transform: uppercase; padding: 2px 8px; border: 2px solid #000; }
-.s5-items button.is-added > em { background: #1f7a3a; color: #fff; border-color: #1f7a3a; }
+
 .s5-added { margin: 0 0 6px; font: 600 12px var(--font-mono); color: #1f7a3a; }
 .s5-qfx .cs-row { gap: 10px; flex-wrap: wrap; }
 @media (max-width: 760px) { .s5-svs { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
@@ -176,3 +173,59 @@ tr:hover td .s5-fxb, td .s5-fxb:focus-visible { opacity: 1; }
 .s5-start small { font: 600 11px var(--font-mono); text-transform: uppercase; }
 .is-play .s5-start { display: block !important; }
 .s5-gab { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+
+/* Checkboxes and radios keep their own size everywhere (a wider field rule made them 200px wide in dialogs). */
+.cs-check input:is([type=checkbox], [type=radio]), .cs-dlg input:is([type=checkbox], [type=radio]) { width: 18px !important; min-width: 18px; height: 18px; flex: none; margin: 0; padding: 0; }
+.s5-skillpick { grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr)); }
+.s5-skillpick .cs-check > span { min-width: 0; overflow-wrap: anywhere; }
+
+/* Add items picker */
+.s5-cat { font: 700 11px var(--font-mono); text-transform: uppercase; letter-spacing: .04em; padding: 6px 10px; border: 2px solid #000; background: #fff; color: #000; cursor: pointer; }
+.s5-cat:hover { background: var(--color-sodium); }
+.s5-cat.is-on { background: #000; color: #fff; box-shadow: 3px 3px 0 var(--color-red); }
+.s5-ipick .cs-cx { flex-wrap: wrap; align-items: center; }
+.s5-ipick .cs-cx input[type=search] { min-width: 0; flex: 1 1 200px; }
+.s5-added { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; margin: 8px 0 0; }
+.s5-added-l { font: 700 11px var(--font-mono); text-transform: uppercase; color: #1f7a3a; }
+.s5-chip { font: 600 12px var(--font-sans); padding: 2px 8px; border: 1px solid #1f7a3a; background: #eaf6ee; color: #0f4d22; cursor: pointer; border-radius: 999px; }
+.s5-chip:hover { background: #fff; border-color: var(--color-red); color: var(--color-red); }
+.s5-ilist { list-style: none; margin: 10px 0 0; padding: 0; max-height: 50vh; overflow-y: auto; overflow-x: hidden; border-top: 2px solid #000; }
+.s5-irow { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name acts" "det acts"; gap: 1px 10px; align-items: center; padding: 7px 4px; border-bottom: 1px solid var(--color-soft); cursor: pointer; }
+.s5-irow:hover { background: #fff7cc; }
+.s5-irow.is-added { background: #eaf6ee; }
+.s5-iname { grid-area: name; font: 700 14px var(--font-sans); min-width: 0; overflow-wrap: anywhere; }
+.s5-iname small { font-weight: 400; color: var(--color-faint); }
+.s5-idet { grid-area: det; font: 500 11px var(--font-mono); color: var(--color-faint); min-width: 0; overflow-wrap: anywhere; }
+.s5-iacts { grid-area: acts; display: flex; align-items: center; gap: 6px; }
+.s5-ib { font: 700 11px var(--font-mono); text-transform: uppercase; padding: 4px 8px; min-width: 30px; border: 2px solid #000; background: #fff; color: #000; cursor: pointer; }
+.s5-ib.is-add:hover { background: #000; color: #fff; }
+.s5-ib[data-rm]:hover { border-color: var(--color-red); color: var(--color-red); }
+.s5-in { font: 800 14px var(--font-sans); min-width: 1.2em; text-align: center; color: #1f7a3a; }
+
+/* Narrow screens: wide tables (attacks, gear, classes) become stacked cards, so nothing scrolls sideways. */
+@media (max-width: 760px) {
+  .s5-scroll { overflow-x: visible; }
+  .s5-attacks, .s5-inv, .s5-classes { min-width: 0 !important; width: 100%; }
+  :is(.s5-attacks, .s5-inv, .s5-classes) thead { display: none; }
+  :is(.s5-attacks, .s5-inv, .s5-classes), :is(.s5-attacks, .s5-inv, .s5-classes) tbody { display: block; }
+  :is(.s5-attacks, .s5-inv, .s5-classes) tbody tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 8px; padding: 8px 0; border-bottom: 2px solid #000; }
+  :is(.s5-attacks, .s5-inv, .s5-classes) tbody td { display: block; width: auto !important; padding: 0; border: 0; min-width: 0; }
+  :is(.s5-attacks, .s5-inv, .s5-classes) tbody td[data-l]::before { content: attr(data-l); display: block; font: 600 10px var(--font-mono); text-transform: uppercase; color: var(--color-faint); }
+  :is(.s5-attacks, .s5-inv, .s5-classes) tbody td:first-child, .s5-attacks tbody td:nth-child(10), .s5-inv tbody td:nth-child(2) { grid-column: 1 / -1; }
+  :is(.s5-attacks, .s5-inv, .s5-classes) tbody td:last-child:not([data-l]) { grid-column: 3; justify-self: end; }
+  :is(.s5-attacks, .s5-inv, .s5-classes) td[colspan] { grid-column: 1 / -1; }
+  .s5-inv tbody td:first-child { grid-column: auto; }
+  .s5-inv tbody td:nth-child(2) { order: -1; }
+  .s5-abil { width: 100%; }
+  .s5-abil :is(th, td):last-child { display: none; }
+  .s5-abil :is(td, th) { padding-inline: 2px !important; }
+  .s5-abil .cs-num { max-width: 42px; padding-inline: 2px; }
+  .s5-abil .s5-fxb { margin-left: 1px; }
+  .s5-skills { width: 100%; }
+  .s5-skills td:first-child { width: 58px; }
+  .s5-skills td:nth-child(3), .s5-skills td:nth-child(4) { width: 44px; }
+  .s5-skills td.s5-sk { white-space: normal; font-size: 13px; }
+  .s5-skills .s5-from { display: block; }
+  .s5-skills select, .s5-skills .cs-num { max-width: 44px; padding-inline: 2px; }
+}
+.s5-skillpick .is-off { opacity: .45; }
