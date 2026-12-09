@@ -138,7 +138,7 @@ jobs:
       - name: Check the gate is closed without a session
         run: |
           for try in 1 2 3 4 5 6; do
-            code=$(curl -sS -o body.html -D headers.txt -w '%{http_code}' https://codex-gate.pages.dev/ || echo 000)
+            code=$(curl -sS -o body.html -D headers.txt -w '%{http_code}' https://codex-gate-7b8.pages.dev/ || echo 000)
             if [ "$code" = 401 ] && grep -q 'Sign in' body.html && ! grep -q 'Choose an edition' body.html; then echo "ok   / -> 401 login"; exit 0; fi
             if [ "$code" = 503 ]; then echo "::warning::codex-gate is missing SITE_PASSWORD, SESSION_SECRET or HANDOFF_SECRET (closed: 503)"; exit 0; fi
             sleep 10

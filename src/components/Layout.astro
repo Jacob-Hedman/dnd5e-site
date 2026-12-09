@@ -14,7 +14,7 @@ interface Props {
 const SITE = 'D&D 5e Codex';
 const { title = SITE, description = 'A searchable D&D 5th edition reference: classes, species, feats, spells, items and more.' } = Astro.props;
 const fullTitle = title === SITE ? title : `${title} · ${SITE}`;
-const gate = import.meta.env.PUBLIC_GATE_URL || 'https://codex-gate.pages.dev';
+const gate = import.meta.env.PUBLIC_GATE_URL || 'https://codex-gate-7b8.pages.dev';
 ---
 
 <!doctype html>

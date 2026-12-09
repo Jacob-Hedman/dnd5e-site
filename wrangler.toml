@@ -15,4 +15,4 @@ migrations_dir = "migrations"
 
 # Readers arrive through the Codex gate (the 3.5 / 5e picker); see README.
 [vars]
-GATE_URL = "https://codex-gate.pages.dev"
+GATE_URL = "https://codex-gate-7b8.pages.dev"
