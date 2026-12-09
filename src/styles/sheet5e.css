@@ -372,3 +372,16 @@ output.is-typed { text-decoration: underline wavy #b07d00; text-underline-offset
 .s5-helpbox { border-left: 4px solid var(--color-cobalt, #2a4bd7); background: var(--color-surface, #f4f4f4); padding: 8px 12px; margin: 0 0 12px; font: 400 14px/1.45 var(--font-sans); max-width: 70ch; }
 .s5-helpbox p { margin: 0 0 4px; }
 @media print { .s5-help, .s5-helpbox { display: none !important; } }
+/* What to do next (setup progress). */
+.s5-next:empty { display: none; }
+.s5-next { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 14px; margin: 0 0 14px; border: 2px solid #000; border-left: 8px solid var(--color-red); background: #fff; }
+.s5-next-n { font: 700 11px var(--font-mono); text-transform: uppercase; background: #000; color: #fff; padding: 2px 6px; }
+.s5-next-t { font: 400 15px/1.35 var(--font-sans); flex: 1 1 240px; }
+@media print { .s5-next { display: none !important; } }
+/* This turn: action economy toggles (a common request on D&D Beyond's forums). */
+.s5-turn { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 12px 0; }
+.s5-turn .s5-hd-h { margin-right: 4px; }
+.s5-turnb { border: 2px solid #000; background: #fff; padding: 4px 10px; font: 700 12px var(--font-mono); text-transform: uppercase; cursor: pointer; }
+.s5-turnb.is-used { background: #000; color: #fff; text-decoration: line-through; }
+.s5-adv { margin: 8px 0; }
+.s5-adv > summary { cursor: pointer; font: 600 12px var(--font-mono); text-transform: uppercase; }

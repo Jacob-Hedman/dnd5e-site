@@ -70,10 +70,17 @@ export function initSheet5e() {
   let conflict = false;
   let timer = 0;
   const dynSig = new Map<string, string>();
+  // The setup prompt sits above the hero, so a new player sees it first.
+  const nextEl = document.createElement('div');
+  nextEl.className = 's5-next';
+  heroEl.before(nextEl);
+  let nextSig = '';
   // What is unfolded, kept across redraws: feature lists (Expand all), single feature rows, item details.
   const openLists = new Set<string>();
   const openRows = new Set<string>();
   const openItems = new Set<number>();
+  // This turn's action economy (not saved): what has been used since New turn.
+  const turnUsed = new Set<string>();
 
   // ------------------------------------------------------------------------------------------ fields
   const inp = (path: string, t: 'num' | 'text' | 'onum' = 'text', extra = '') => {
@@ -300,18 +307,14 @@ export function initSheet5e() {
   ${lab('Armor class', `<output class="s5-bigout" data-o="ac.total"></output>`)}
   ${lab('From', `<output data-o="ac.from"></output>`, 'cs-grow')}
   ${lab('AC misc', inp(`${c}.acMisc`, 'num'), 's5-edit')}
-  ${lab('AC set by hand', inp(`${c}.acOverride`, 'onum', 'placeholder="auto"'), 's5-edit')}
   ${lab('Initiative', `<output class="s5-bigout" data-o="init" data-sg></output>`)}
   ${lab('Init misc', inp(`${c}.initMisc`, 'num'), 's5-edit')}
-  ${lab('Init set by hand', ovr('init', 'Initiative'), 's5-edit')}
   ${lab('Speed (ft)', inp(`${c}.speed`, 'num'))}
-  ${lab('Speed set by hand', ovr('speed', 'Speed'), 's5-edit')}
 </div>
 <div class="cs-row s5-hp">
   ${lab('Current HP', inp(`${c}.hp`, 'num', 'class="cs-big"'))}
   ${lab('Max HP', `<output class="s5-bigout" data-o="hpMax"></output>`)}
   ${lab('Temp HP', inp(`${c}.tempHp`, 'num'))}
-  ${lab('Max set by hand', inp(`${c}.hpMaxOverride`, 'onum', 'placeholder="auto"'), 's5-edit')}
   ${lab('HP per level bonus', inp(`${c}.hpPerLevel`, 'num'), 's5-edit')}
   <span class="s5-hpq"><input data-hpq inputmode="numeric" placeholder="Amount" aria-label="Damage or healing" /><button type="button" class="cmp-btn" data-hpq-act="dmg">Damage</button><button type="button" class="cmp-btn" data-hpq-act="heal">Heal</button></span>
 </div>
@@ -323,6 +326,8 @@ export function initSheet5e() {
   <button type="button" class="cmp-btn" data-act="short-rest">Short rest</button>
   <button type="button" class="cmp-btn" data-act="long-rest">Long rest</button>
 </div>
+<details class="s5-edit s5-adv"><summary>Set a number by hand (overrides the calculation)</summary><div class="cs-row">${lab('AC set by hand', inp(`${c}.acOverride`, 'onum', 'placeholder="auto"'))}${lab('Init set by hand', ovr('init', 'Initiative'))}${lab('Speed set by hand', ovr('speed', 'Speed'))}${lab('Max set by hand', inp(`${c}.hpMaxOverride`, 'onum', 'placeholder="auto"'))}</div><p class="cs-hint">Leave empty to let the sheet work it out. Point at a number in Play mode to see how it is calculated.</p></details>
+<div class="s5-turn" role="group" aria-label="This turn"><span class="s5-hd-h">This turn</span>${['Action', 'Bonus action', 'Reaction', 'Movement'].map((x) => `<button type="button" class="s5-turnb${turnUsed.has(x) ? ' is-used' : ''}" data-turn="${x}" aria-pressed="${turnUsed.has(x)}" title="Tap when used; New turn clears">${x}</button>`).join('')}<button type="button" class="s5-linkbtn" data-turn-new>New turn</button></div>
 <div data-dyn="res"></div><div data-dyn="slots"></div></div>`,
     );
   };
@@ -605,6 +610,24 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
     dyn('hitdice', [d.hitDice, sh.combat.hitDiceSpent], () =>
       d.hitDice.map((h) => pips(`combat.hitDiceSpent.d${h.die}`, h.total, `Hit dice d${h.die}`, 'spend on a short rest')).join(''),
     );
+    // What to do next: the first unfinished setup step, with the button that does it (hidden once done or dismissed).
+    const steps: [boolean, string, string][] = [
+      [!!sh.header.name.trim(), 'Give your character a name', '<button type="button" class="cmp-btn cs-primary" data-next-go="build" data-next-focus="header.name">Type a name</button>'],
+      [!!sh.species.name, 'Choose a race', '<button type="button" class="cmp-btn cs-primary" data-pick="species">Choose a race</button>'],
+      [!!sh.background.name, 'Choose a background', '<button type="button" class="cmp-btn cs-primary" data-pick="background">Choose a background</button>'],
+      [sh.classes.length > 0, 'Choose a class', '<button type="button" class="cmp-btn cs-primary" data-pick="class">Choose a class</button>'],
+      [ABILITIES.some((a) => sh.abilities[a].base !== 10), 'Type your six ability scores (rolled, point buy or the standard array 15, 14, 13, 12, 10, 8)', '<button type="button" class="cmp-btn cs-primary" data-next-go="abilities" data-next-focus="abilities.str.base">Enter scores</button>'],
+      [sh.inventory.length > 0, 'Add your starting equipment', '<button type="button" class="cmp-btn cs-primary" data-act="add-items">+ Add items</button>'],
+      [!d.casting.length || sh.spells.length > 0, 'Pick your spells', '<button type="button" class="cmp-btn cs-primary" data-pick="spell">+ Spells from the Codex</button>'],
+    ];
+    const todo = steps.filter((x) => !x[0]);
+    let hidden = false;
+    try { hidden = localStorage.getItem(`cs5-next:${id}`) === '0'; } catch { /* private mode */ }
+    const nsig = JSON.stringify([todo.map((x) => x[1]), hidden, readonly]);
+    if (nsig !== nextSig) nextEl.innerHTML = ((nextSig = nsig), (
+      !todo.length || hidden || readonly
+        ? ''
+        : `<span class="s5-next-n">Setup ${steps.length - todo.length}/${steps.length}</span><span class="s5-next-t"><b>Next:</b> ${esc(todo[0][1])}</span>${todo[0][2]}${sh.classes.length ? '' : '<button type="button" class="cmp-btn" data-act="guide">Step-by-step guide</button>'}<button type="button" class="s5-linkbtn" data-next-hide>Hide</button>`));
     dyn('death', [sh.combat.deathOk, sh.combat.deathFail], () => pips('combat.deathOk', 3, 'Death saves ✓', '', true) + pips('combat.deathFail', 3, 'Death saves ✗', '', true));
     dyn('casting', [d.casting, d.pact, d.casterLevel, d.multiclassSlots], () =>
       d.casting.length
@@ -668,7 +691,7 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
     bar.dataset.state = c.hp <= 0 ? 'down' : pct <= 25 ? 'low' : pct < 100 ? 'hurt' : 'ok';
     bar.setAttribute('aria-valuenow', String(c.hp));
     bar.setAttribute('aria-valuemax', String(d.hpMax));
-    const sub = [c.tempHp ? `<span class="is-tmp">+${c.tempHp} temp</span>` : '', c.hp <= 0 ? `<span class="is-down">Down · death saves ✓${c.deathOk} ✗${c.deathFail}</span>` : '', c.exhaustion ? `<span>Exhaustion ${c.exhaustion}</span>` : '',
+    const sub = [c.tempHp ? `<span class="is-tmp">+${c.tempHp} temp</span>` : '', c.hp <= 0 && d.hpMax > 0 && d.level > 0 ? `<span class="is-down">Down · death saves ✓${c.deathOk} ✗${c.deathFail}</span>` : '', c.exhaustion ? `<span>Exhaustion ${c.exhaustion}</span>` : '',
       ...d.hitDice.map((h) => `<span>d${h.die} ${h.total - h.spent}/${h.total}</span>`)].filter(Boolean);
     const subEl = heroEl.querySelector<HTMLElement>('[data-hp-sub]')!;
     subEl.innerHTML = sub.join('');
@@ -1131,6 +1154,33 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
       btn?.setAttribute('aria-expanded', String(!box.hidden));
       try { localStorage.setItem(`cs5-help:${title}`, box.hidden ? '0' : '1'); } catch { /* private mode */ }
       return;
+    }
+    const tb = t.closest<HTMLElement>('[data-turn]');
+    if (tb) {
+      const k = tb.dataset.turn!;
+      if (turnUsed.has(k)) turnUsed.delete(k);
+      else turnUsed.add(k);
+      tb.classList.toggle('is-used', turnUsed.has(k));
+      tb.setAttribute('aria-pressed', String(turnUsed.has(k)));
+      return;
+    }
+    if (t.closest('[data-turn-new]')) {
+      turnUsed.clear();
+      form.querySelectorAll('[data-turn]').forEach((b) => { b.classList.remove('is-used'); b.setAttribute('aria-pressed', 'false'); });
+      return;
+    }
+    const ng = t.closest<HTMLElement>('[data-next-go]');
+    if (ng) {
+      setMode('edit', true);
+      setTab(ng.dataset.nextGo!, true);
+      const f = form.querySelector<HTMLElement>(`[data-f="${ng.dataset.nextFocus}"]`);
+      f?.scrollIntoView({ block: 'center' });
+      f?.focus();
+      return;
+    }
+    if (t.closest('[data-next-hide]')) {
+      try { localStorage.setItem(`cs5-next:${id}`, '0'); } catch { /* private mode */ }
+      return recalc();
     }
     const pip = t.closest<HTMLElement>('[data-pip]');
     if (pip) {
