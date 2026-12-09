@@ -55,7 +55,6 @@ if (db5e) {
       ['Sources', n('SELECT COUNT(DISTINCT source) AS n FROM (SELECT source FROM class UNION ALL SELECT source FROM subclass UNION ALL SELECT source FROM species UNION ALL SELECT source FROM background UNION ALL SELECT source FROM feat UNION ALL SELECT source FROM spell UNION ALL SELECT source FROM magic_item)')],
     ],
     built: String(db.prepare("SELECT v FROM meta WHERE k = 'built'").get()?.v ?? db.prepare("SELECT v FROM meta WHERE k = 'created'").get()?.v ?? '').slice(0, 10),
-    note: 'Reference pages arrive with the next milestone.',
   };
 }
 

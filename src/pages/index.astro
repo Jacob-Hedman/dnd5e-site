@@ -1,15 +1,100 @@
 ---
 import Layout from '../components/Layout.astro';
+import Icon from '../components/Icon.astro';
+import { loadMeta, countFor } from '../lib/data';
+import { sectionsByGroup, GROUP_COLOR, sectionCode } from '../lib/sections';
+
+const meta = loadMeta();
+const total = meta.sections.reduce((a, s) => a + s.count, 0);
+const fmt = (n: number) => n.toLocaleString('en-US');
+const by = (k: string) => meta.sections.find((s: any) => s.kind === k) as any;
+const groups = sectionsByGroup();
+// Quick links into the most-used filters, per section.
+const SHORTCUTS: Record<string, { label: string; q: string }[]> = {
+  spell: [
+    { label: 'Cantrips', q: 'level=Cantrip' },
+    { label: 'Wizard, 2014', q: 'class=Wizard&rules=2014%20rules' },
+    { label: 'Rituals', q: 'ritual=Yes' },
+    { label: '2024 rules', q: 'rules=2024%20rules' },
+  ],
+  magic_item: [
+    { label: 'Uncommon', q: 'rarity=Uncommon' },
+    { label: 'Rare', q: 'rarity=Rare' },
+    { label: 'Legendary', q: 'rarity=Legendary' },
+  ],
+  monster: [
+    { label: 'CR 1/4', q: 'cr=1%2F4' },
+    { label: 'Dragons', q: 'type=Dragon' },
+  ],
+  species: [{ label: '2024 species', q: 'rules=2024%20rules' }],
+  feat: [{ label: '2024 feats', q: 'rules=2024%20rules' }],
+};
 ---
 
 <Layout>
-  <section class="wrap" style="padding:48px 24px;max-width:48rem">
-    <h1>D&amp;D 5e Codex</h1>
-    <p>
-      The 5th edition reference is being built. Its content comes from its own database (<code>dnd5e-db</code>),
-      fully separate from the 3.5 Codex: SRD 5.1 and SRD 5.2.1 (2014 and 2024 rules) first, then the wider 2014
-      material.
-    </p>
-    <p>Browsing, search and the character sheet arrive in the next milestones.</p>
+  <section class="hero hero-5e">
+    <div class="hero-t">
+      <h1>Every rule,<br /><span>on file.</span></h1>
+      <p class="msg">
+        {fmt(total)} entries from {meta.sources.length} sources, under the 2014 rules and the 2024 rules. Each entry says which
+        rules it belongs to; where both have one, the page links the other.
+      </p>
+      <button type="button" class="hero-q" data-search-open>
+        <Icon name="search" /><span>Name an entry: a spell, class, species, item…</span><kbd>/</kbd>
+      </button>
+      <div class="examples" aria-label="Try">
+        <a href="/spells?school=Evocation&level=3">Evocation, level 3</a>
+        <a href="/spells?class=Druid&level=2">Druid spells, level 2</a>
+        <a href="/magic-items?rarity=Very%20rare">Very rare items</a>
+        <a href="/subclasses?class=Wizard">Wizard subclasses</a>
+      </div>
+      <div class="tally">
+        <div><b>{fmt(total)}</b><span>entries</span></div>
+        <div><b>{fmt(by('spell')?.r2014 ?? 0)} / {fmt(by('spell')?.r2024 ?? 0)}</b><span>spells, 2014 / 2024</span></div>
+        <div><b>{meta.sources.length}</b><span>sources</span></div>
+      </div>
+    </div>
   </section>
+
+  <div class="home-grid">
+    <section id="index" class="span">
+      <div class="blockh"><h2>Index</h2><p>Every section, with shortcuts into its most-used filters</p></div>
+      <div class="index-cols">
+        <table class="index">
+          <tbody>
+            {
+              groups.map((g) => (
+                <Fragment>
+                  <tr class="grp"><td colspan="3" style={`--c:${GROUP_COLOR[g.group]}`}>{g.group}</td></tr>
+                  {g.sections.map((s) => {
+                    const m = by(s.kind);
+                    return (
+                      <tr style={`--c:${GROUP_COLOR[g.group]}`}>
+                        <td class="code">{sectionCode(s.kind)}</td>
+                        <td class="nm">
+                          <a href={`/${s.route}`}>{s.label}</a>
+                          <small>
+                            {fmt(countFor(meta, s.kind))} filed · 2014 {fmt(m?.r2014 ?? 0)} · 2024 {fmt(m?.r2024 ?? 0)}
+                          </small>
+                        </td>
+                        <td class="qf">
+                          {(SHORTCUTS[s.kind] ?? []).map((q) => <a href={`/${s.route}?${q.q}`}>{q.label}</a>)}
+                          {!SHORTCUTS[s.kind] && <span class="blurb">{s.blurb}</span>}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </Fragment>
+              ))
+            }
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
 </Layout>
+
+<style>
+  .hero-5e { grid-template-columns: 1fr; }
+  .qf .blurb { font-size: 13px; color: var(--color-faint); }
+</style>

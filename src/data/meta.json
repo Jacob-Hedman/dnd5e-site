@@ -1,0 +1,145 @@
+{
+ "edition": "5e",
+ "builtAt": "2026-12-09T10:49:35.027Z",
+ "db": "2026-12-09T10:36:18Z",
+ "sections": [
+  {
+   "kind": "class",
+   "count": 25,
+   "r2014": 13,
+   "r2024": 12
+  },
+  {
+   "kind": "subclass",
+   "count": 135,
+   "r2014": 123,
+   "r2024": 12
+  },
+  {
+   "kind": "class_option",
+   "count": 129,
+   "r2014": 129,
+   "r2024": 0
+  },
+  {
+   "kind": "species",
+   "count": 198,
+   "r2014": 165,
+   "r2024": 33
+  },
+  {
+   "kind": "background",
+   "count": 95,
+   "r2014": 91,
+   "r2024": 4
+  },
+  {
+   "kind": "feat",
+   "count": 122,
+   "r2014": 105,
+   "r2024": 17
+  },
+  {
+   "kind": "spell",
+   "count": 864,
+   "r2014": 525,
+   "r2024": 339
+  },
+  {
+   "kind": "equipment",
+   "count": 456,
+   "r2014": 260,
+   "r2024": 196
+  },
+  {
+   "kind": "magic_item",
+   "count": 1235,
+   "r2014": 973,
+   "r2024": 262
+  },
+  {
+   "kind": "condition",
+   "count": 30,
+   "r2014": 15,
+   "r2024": 15
+  },
+  {
+   "kind": "rule",
+   "count": 50,
+   "r2014": 50,
+   "r2024": 0
+  },
+  {
+   "kind": "monster",
+   "count": 675,
+   "r2014": 334,
+   "r2024": 341
+  }
+ ],
+ "sources": [
+  "Acquisitions Incorporated",
+  "Adventures with Muk, Extra Life 2019",
+  "Baldur's Gate: Descent into Avernus",
+  "Bigby Presents: Glory of the Giants",
+  "Candlekeep Mysteries",
+  "Curse of Strahd",
+  "Curse of Strahd: Optional Backgrounds",
+  "Divine Contention",
+  "Dragon+ Magazine: Issue 19",
+  "Dragon+ Magazine: Issue 32",
+  "Dragonlance: Shadow of the Dragon Queen",
+  "Dungeon Master's Guide",
+  "Dungeons and Dragons: Honor Among Thieves",
+  "Eberron: Rising from the Last War",
+  "Elemental Evil Player's Companion",
+  "Explorer's Guide to Wildemount",
+  "Fizban's Treasury of Dragons",
+  "Ghosts of Saltmarsh",
+  "Guildmaster's Guide to Ravnica",
+  "Icewind Dale: Rime of the Frostmaiden",
+  "Infernal Machine Rebuild",
+  "Journeys through the Radiant Citadel",
+  "Keys from the Golden Vault",
+  "Legends of Runeterra: Dark Tides of Bilgewater",
+  "Locathah Rising, Extra Life 2019",
+  "Lost Laboratory of Kwalish",
+  "Monstrous Compendium Volume 2: Dragonlance Creatures",
+  "Mordenkainen Presents: Monsters of the Multiverse",
+  "Mordenkainen's Tome of Foes",
+  "Mulmaster Bonds and Backgrounds",
+  "Mythic Odysseys of Theros",
+  "Out of the Abyss",
+  "Phandelver and Below: The Shattered Obelisk",
+  "Planescape: Adventures in the Multiverse",
+  "Player's Handbook",
+  "Princes of the Apocalypse",
+  "Quests from the Infinite Staircase",
+  "SRD 5.1",
+  "SRD 5.2.1",
+  "Sleeping Dragon's Wake",
+  "Spelljammer: Adventures in Space - Astral Adventurer's Guide",
+  "Spelljammer: Adventures in Space - Boo's Astral Menagerie",
+  "State of Hillsfar",
+  "Storm King's Thunder",
+  "Strixhaven: A Curriculum of Chaos",
+  "Sword Coast Adventurer's Guide",
+  "Tal'Dorei Campaign Guide Reborn",
+  "Tal'Dorei Campaign Setting Reborn",
+  "Tales from the Yawning Portal",
+  "Tasha's Cauldron of Everything",
+  "The Book of Many Things",
+  "The Tortle Package",
+  "The Wild Beyond the Witchlight",
+  "Tomb of Annihilation",
+  "Tyranny of Dragons",
+  "Tyranny of the Dragonqueen (Errata)",
+  "Van Richten's Guide to Ravenloft",
+  "Vecna: Eve of Ruin",
+  "Volo's Guide to Monsters",
+  "Waterdeep: Dragon Heist",
+  "Waterdeep: Dungeon of the Mad Mage",
+  "Wayfinder's Guide to Eberron",
+  "Xanathar's Guide to Everything",
+  "dnd5e.wikidot.com"
+ ]
+}

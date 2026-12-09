@@ -46,34 +46,33 @@
       ],
       [
         "Subclasses",
-        72
+        132
       ],
       [
         "Species & races",
-        11
+        118
       ],
       [
         "Backgrounds",
-        92
+        91
       ],
       [
         "Feats",
-        101
+        117
       ],
       [
         "Spells",
-        341
+        533
       ],
       [
         "Magic items",
-        385
+        993
       ],
       [
         "Sources",
-        40
+        64
       ]
     ],
-    "built": "2026-12-09",
-    "note": "Reference pages arrive with the next milestone."
+    "built": "2026-12-09"
   }
 }

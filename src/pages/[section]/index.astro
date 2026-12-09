@@ -1,0 +1,97 @@
+---
+import Icon from '../../components/Icon.astro';
+import Layout from '../../components/Layout.astro';
+import { SECTIONS, sectionByRoute, allFacets, sectionCode, GROUP_COLOR } from '../../lib/sections';
+import { loadMeta, countFor, loadIndex } from '../../lib/data';
+
+export function getStaticPaths() {
+  return SECTIONS.map((s) => ({ params: { section: s.route } }));
+}
+
+const route = Astro.params.section!;
+const section = sectionByRoute(route)!;
+const meta = loadMeta();
+const count = countFor(meta, section.kind);
+const facets = allFacets(section);
+
+// Spells: one picker for a class's whole list ("what can a 5th-level wizard pick?").
+const classOpts: [string, number][] = [];
+const otherOpts: [string, number][] = [];
+if (facets.some((f) => f.field === 'class') && section.kind === 'spell') {
+  const counts = new Map<string, number>();
+  for (const r of loadIndex(section.kind)) for (const c in r.cl ?? {}) counts.set(c, (counts.get(c) ?? 0) + 1);
+  for (const o of [...counts].sort((a, b) => a[0].localeCompare(b[0]))) classOpts.push(o);
+}
+---
+
+<Layout title={section.label} description={section.blurb}>
+  <section class="ledger-hd pad" style={`--c:${GROUP_COLOR[section.group]}`}>
+    <nav class="crumbs" aria-label="Breadcrumb"><a href="/">Codex</a><span aria-hidden="true">/</span><span>{section.group}</span><span aria-hidden="true">/</span><span aria-current="page">{section.label}</span></nav>
+    <div class="ledger-title">
+      <span class="code">{sectionCode(section.kind)}</span>
+      <h1 class="board" data-t={section.label}>{section.label}</h1>
+      <span class="lbl">{count.toLocaleString('en-US')} filed</span>
+    </div>
+    <p class="blurb">{section.blurb}</p>
+  </section>
+
+  <div
+    id="browse"
+    data-kind={section.kind}
+    data-route={section.route}
+    data-facets={JSON.stringify(facets)}
+    data-default-include={section.defaultIncludeContent?.join(',') ?? ''}
+  >
+    <div class="qband">
+      <label class="qfield">
+        <Icon name="search" />
+        <input id="browse-q" type="search" autocomplete="off" spellcheck="false" placeholder={`Name a ${section.singular.toLowerCase()}, or part of one`} aria-label={`Search ${section.label.toLowerCase()} by name`} />
+      </label>
+      {classOpts.length > 0 && (
+        <label class="clsel">
+          <span class="lbl">Class list</span>
+          <select id="browse-class" aria-describedby="browse-class-note">
+            <option value="">Every class</option>
+            {classOpts.map(([c, n]) => <option value={c}>{c} · {n}</option>)}
+            {otherOpts.length > 0 && <optgroup label="Other lists">{otherOpts.map(([c, n]) => <option value={c}>{c} · {n}</option>)}</optgroup>}
+          </select>
+          <span id="browse-class-note" class="clsel-n">Pick a class to see its whole list, lowest {section.singular.toLowerCase()} level first</span>
+        </label>
+      )}
+      <div class="qmeta">
+        <span id="browse-count" class="rsum" aria-live="polite"></span>
+        <button type="button" class="tool mob" data-filters-toggle aria-expanded="false">Filters <span class="n"></span></button>
+        <div id="browse-chips" class="chips"></div>
+        <div id="browse-ct" class="cts"></div>
+      </div>
+    </div>
+    <div id="browse-cats" class="formband" aria-label="Filters"></div>
+
+    <div class="rbody">
+      <table class="ledger">
+        <caption class="sr-only">{section.label}, filtered by the form above</caption>
+        <thead><tr><th scope="col">Name</th><th scope="col" class="hide-sm">Summary</th><th scope="col" class="hide-md">Source</th></tr></thead>
+        <tbody id="browse-results"></tbody>
+      </table>
+      <button id="browse-more" type="button" class="btn more hidden">Show more</button>
+    </div>
+  </div>
+
+  <noscript>
+    <p class="pad" style="padding-block:24px">Filtering needs JavaScript. Press <kbd>/</kbd> to search by name instead.</p>
+  </noscript>
+
+  <script>
+    import { initBrowse } from '../../scripts/browse';
+    // Runs on first load and after every View Transitions navigation; browse.ts
+    // guards against re-initialising the same #browse element.
+    document.addEventListener('astro:page-load', initBrowse);
+    // Phones: the filter form folds away behind one button.
+    document.addEventListener('click', (e) => {
+      const b = (e.target as Element).closest('[data-filters-toggle]');
+      if (!b) return;
+      const open = document.getElementById('browse')?.classList.toggle('filters-open');
+      b.setAttribute('aria-expanded', String(!!open));
+    });
+  </script>
+</Layout>

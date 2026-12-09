@@ -11,12 +11,14 @@
     "test:picker": "node gate/selftest.mjs",
     "gate:counts": "node gate/build-counts.mjs",
     "auth:dev": "wrangler pages dev",
-    "astro": "astro"
+    "astro": "astro",
+    "export": "node --no-warnings scripts/export-data.mjs"
   },
   "dependencies": {
     "@fontsource-variable/schibsted-grotesk": "^5.3.0",
     "@fontsource/ibm-plex-mono": "^5.3.0",
-    "astro": "^7.3.5"
+    "astro": "^7.3.5",
+    "marked": "^18.4.1"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.1.0",

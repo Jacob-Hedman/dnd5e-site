@@ -38,6 +38,18 @@ Secrets on each Pages project (`wrangler pages secret put <NAME> --project-name 
 Without them a project answers 503 (the 3.5 site only ignores tickets without `HANDOFF_SECRET`).
 Set each project to **Fail closed** (Settings → Runtime) as on the 3.5 site.
 
+## Data
+
+The pages are built from JSON exported from `dnd5e.db` (repo dnd5e-db) and committed here, as on the
+3.5 site: `src/data/<kind>.json` (full records) and `public/data/` (browse indexes and search).
+
+```bash
+npm run export        # reads ../dnd5e-db/dnd5e.db (or pass a path); refuses a database without meta.edition = '5e'
+node gate/build-counts.mjs --35 ../dnd35-site/src/data/meta.json --5e ../dnd5e-db/dnd5e.db   # picker numbers
+```
+
+A 2014 entry keeps its slug (`/spells/fireball`); a 2024 entry ends in `-2024` (`/spells/fireball-2024`).
+
 ## Develop
 
 ```bash
