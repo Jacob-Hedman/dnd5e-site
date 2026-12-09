@@ -15,7 +15,7 @@
 import {
   ABILITIES, AB_NAME, SKILLS, fxFor, fxKeys,
   type Sheet, type Derived, type Resource, type Ab, type EffMod, type Fx,
-} from './sheet5e';
+} from './sheet5e.ts';
 
 export interface PrintOpts {
   spells: boolean;
@@ -90,7 +90,7 @@ export function renderPrint(sh: Sheet, d: Derived, res: Resource[], o: PrintOpts
   const name = sh.header.name || 'Unnamed hero';
   const classLine = sh.classes.filter((c) => c.levels > 0).map((c) => `${esc(c.name)} ${c.levels}${c.subclass ? ` <small>${esc(c.subclass)}</small>` : ''}`).join(' <span class="sep">/</span> ');
   const ic = o.icon;
-  const foot = () => `<footer class="pf"><span><b>${esc(name)}</b> · level ${d.level} · ${esc(sh.ruleset)} rules</span><span class="pf-key"><span class="roll">+0</span> add to a d20 <span class="box">00</span> a target number</span><span>D&amp;D 5e Codex · rev ${o.rev} · ${esc(o.printed)} · page @@P@@</span></footer>`;
+  const foot = () => `<footer class="pf"><span><b>${esc(name)}</b> · level ${d.level} · ${esc(sh.ruleset)} rules</span><span class="pf-key"><span class="roll">+0</span> add to a d20 <span class="box">00</span> a target number</span><span>D&amp;D 5e Codex · rev ${o.rev} · ${esc(o.printed)}</span></footer>`;
 
   // ------------------------------------------------------------------------------------ hero plate
   const sig = sh.classes.filter((c) => c.levels > 0 && o.sigils[c.slug]).slice(0, 3).map((c) => `<span class="ph-sig">${o.sigils[c.slug]}</span>`).join('');
@@ -116,8 +116,9 @@ export function renderPrint(sh: Sheet, d: Derived, res: Resource[], o: PrintOpts
   const hd = d.hitDice.map((h) => `<div class="hd"><b>d${h.die}</b>${pips(h.total, 'pip sq')}</div>`).join('');
   const vitals = `<section class="vit">
   <div class="v v-ac"><svg viewBox="0 0 100 112" aria-hidden="true"><path d="M50 3 L95 16 V52 C95 80 76 100 50 109 C24 100 5 80 5 52 V16 Z"/></svg><b>${d.ac.total}</b><small>Armor class</small><em>${esc(d.ac.from)}${acFx ? ` · ${esc(acFx.from.join(', '))}` : ''}</em></div>
-  <div class="v v-hp"><div class="v-h">${ic('hp')}Hit points</div>
-    <div class="hp-grid"><div class="hp-max"><small>Max</small><b>${d.hpMax}</b></div><div class="hp-w"><small>Current</small></div><div class="hp-w is-temp"><small>Temp</small></div></div>
+  <div class="v v-hp"><div class="v-h">${ic('hp')}Hit points <small>write the running total in pencil</small></div>
+    <div class="hp-grid"><div class="hp-max"><small>Max</small><b>${d.hpMax}</b></div><div class="hp-w is-cur"><small>Current</small></div><div class="hp-w is-temp"><small>Temp</small></div></div>
+    <div class="hp-tally"><small>Damage / healing</small></div>
   </div>
   <div class="v v-stat"><div class="v-h">${ic('init')}Initiative</div>${roll(d.init, fxOf(d, 'init'), 'is-xl')}</div>
   <div class="v v-stat"><div class="v-h">${ic('speed')}Speed</div><b class="v-big">${d.speed}<small> ft</small></b></div>
@@ -131,13 +132,13 @@ export function renderPrint(sh: Sheet, d: Derived, res: Resource[], o: PrintOpts
     const prof = !!(sh.saves[a] || d.granted.saves[a]);
     const skills = SKILLS.filter(([, , ab]) => ab === a).map(([k, n]) => {
       const p = Math.max(sh.skills[k], d.granted.skills[k] ? (d.granted.skills[k].expert ? 2 : 1) : 0);
-      return `<li><i class="dot d${p}"></i><span>${esc(n)}</span>${roll(d.skills[k], fxOf(d, `skills.${k}`))}</li>`;
+      return `<li><i class="dot d${p}"></i><span>${esc(n)}</span>${roll(d.skills[k], fxOf(d, `skills.${k}`))}<i class="adj"></i></li>`;
     }).join('');
     const scoreFx = fxOf(d, `scores.${a}`);
     return `<div class="ab">
-  <div class="ab-h">${ic(a)}<span>${AB_NAME[a]}</span><span class="ab-sc${scoreFx ? ' is-fx' : ''}">${d.scores[a]}</span></div>
+  <div class="ab-h">${ic(a)}<span>${AB_NAME[a]}</span><span class="ab-sc${scoreFx ? ' is-fx' : ''}">${d.scores[a]}</span><i class="adj is-inv" title="pencil: changed score"></i></div>
   <div class="ab-b"><div class="ab-mod">${roll(d.mods[a], null, 'is-xl')}<small>check</small></div>
-    <ul><li class="is-save"><i class="dot d${prof ? 1 : 0}"></i><span>Saving throw</span>${roll(d.saves[a], fxOf(d, `saves.${a}`))}</li>${skills}</ul>
+    <ul><li class="is-save"><i class="dot d${prof ? 1 : 0}"></i><span>Saving throw</span>${roll(d.saves[a], fxOf(d, `saves.${a}`))}<i class="adj"></i></li>${skills}</ul>
   </div>
 </div>`;
   }).join('');
@@ -157,7 +158,7 @@ export function renderPrint(sh: Sheet, d: Derived, res: Resource[], o: PrintOpts
     return `<tr><td class="at-n"><b>${esc(x.name || 'Attack')}</b>${x.notes ? `<small>${esc(x.notes)}</small>` : ''}</td><td class="at-r">${roll(a.toHit, fxOf(d, 'attacks'))}</td><td class="at-d">${esc(a.dmg || '—')}</td></tr>`;
   });
   for (const c of d.casting) attackRows.push(`<tr class="is-spell"><td class="at-n"><b>Spell attack</b><small>${esc(c.cls)} · ${abShort(c.ability)}</small></td><td class="at-r">${roll(c.attack)}</td><td class="at-d">save DC <span class="box">${c.dc}</span></td></tr>`);
-  const blank = Math.max(1, 5 - attackRows.length);
+  const blank = Math.max(3, 6 - attackRows.length);
   for (let i = 0; i < blank; i++) attackRows.push(`<tr class="is-blank"><td></td><td></td><td></td></tr>`);
   const extra = sh.features.find((f) => /^extra attack/i.test(f.name));
   const nAtk = extra ? (/three|four/i.test(extra.text) && /(three|four) times/i.test(extra.text) ? 3 : 2) : 1;
@@ -188,7 +189,7 @@ export function renderPrint(sh: Sheet, d: Derived, res: Resource[], o: PrintOpts
     ...featUses,
   ];
   const resources = `<section class="blk rs"><h2>${ic('regen')}Resources <small>tick as you spend · <em class="rest is-sr">SR</em> back on a short rest · <em class="rest is-lr">LR</em> long rest</small></h2>
-<ul class="rs-l">${resRows.join('') || '<li class="dim">No tracked resources.</li>'}${'<li class="is-blank"><span></span><span class="pips"><i class="pip"></i><i class="pip"></i><i class="pip"></i></span></li>'.repeat(resRows.length < 6 ? 2 : 1)}</ul></section>`;
+<ul class="rs-l">${resRows.join('') || '<li class="dim">No tracked resources.</li>'}${'<li class="is-blank"><span></span><span class="pips"><i class="pip"></i><i class="pip"></i><i class="pip"></i></span></li>'.repeat(resRows.length % 2 ? 1 : 2)}</ul></section>`;
 
   // ------------------------------------------------------------------------------------ effects
   const itemFx = sh.inventory.filter((i) => i.mods.length).map((i) => ({ name: i.name, on: i.equipped && (!i.attune || i.attuned), mods: i.mods, note: i.attune ? 'needs attunement' : 'while equipped', until: '' as const }));
@@ -203,7 +204,7 @@ export function renderPrint(sh: Sheet, d: Derived, res: Resource[], o: PrintOpts
   const page1 = `<section class="pg pg-1">${hero}${vitals}
 <div class="p1">
   <aside class="p1-l">${abil}${abLegend}</aside>
-  <div class="p1-r">${attacks}${econ}${resources}${effects}${senses}</div>
+  <div class="p1-r">${attacks}${econ}${resources}${effects}${senses}<section class="blk n1"><h2>${ic('story')}Notes <small>changes on the fly, loot, names, clues</small></h2><div class="lines is-fill"></div></section></div>
 </div>${conds}${foot()}</section>`;
 
   // ------------------------------------------------------------------------------------ page 2: gear + features
@@ -221,7 +222,7 @@ export function renderPrint(sh: Sheet, d: Derived, res: Resource[], o: PrintOpts
   const att = inv.filter((i) => i.attune && i.attuned);
   const attSlots = [0, 1, 2].map((i) => `<div class="att-s${att[i] ? ' on' : ''}"><i class="pip dia${att[i] ? ' on' : ''}"></i><span>${esc(att[i]?.name ?? '')}</span></div>`).join('');
   const invRows = inv.map((i) => `<tr${i.equipped ? ' class="is-eq"' : ''}><td><i class="cb${i.equipped ? ' on' : ''}"></i></td><td><b>${esc(i.name)}</b>${i.attune ? ' <em class="att">A</em>' : ''}${i.mods.length ? `<small>${esc(modsText(i.mods))}</small>` : i.notes ? `<small>${esc(i.notes)}</small>` : ''}${i.kind === 'armor' && i.ac ? `<small>AC ${esc(i.ac)}</small>` : ''}</td><td class="n">${i.qty}</td><td class="n">${i.weight ? +(i.qty * i.weight).toFixed(2) : ''}</td></tr>`).join('');
-  const blanks = '<tr class="is-blank"><td><i class="cb"></i></td><td></td><td></td><td></td></tr>'.repeat(Math.max(3, 12 - inv.length));
+  const blanks = '<tr class="is-blank"><td><i class="cb"></i></td><td></td><td></td><td></td></tr>'.repeat(Math.max(6, 16 - inv.length));
   const coins = (['pp', 'gp', 'ep', 'sp', 'cp'] as const).map((k) => `<div class="coin c-${k}"><small>${k.toUpperCase()}</small><b>${sh.money[k] || ''}</b></div>`).join('');
   const gear = `<section class="blk gr"><h2>${ic('gear')}Equipment <small>✓ worn or wielded · <em class="att">A</em> needs attunement</small></h2>
 <div class="gr-top"><div class="att-w"><h3>Attuned (3 max)</h3>${attSlots}</div><div class="coins">${coins}</div>
@@ -239,6 +240,7 @@ export function renderPrint(sh: Sheet, d: Derived, res: Resource[], o: PrintOpts
     return `<div class="ft"><h4>${s ? `<i class="shape s-${s === 'action' ? 'circle' : s === 'bonus' ? 'tri' : 'sq'}" title="${s}"></i>` : ''}${esc(f.name)}${f.uses ? (n > 0 && n <= 20 ? pips(n) : ` <small>${esc(f.uses)}</small>`) : ''}</h4><p>${esc(f.text)}</p></div>`;
   }).join('')}</div>`).join('');
   const page2 = `<section class="pg pg-2"><div class="p2-top">${gear}${profs}</div>
+<section class="blk n2"><h2>${ic('story')}Notes &amp; changes <small>new gear, level-up changes, stat adjustments</small></h2><div class="lines"></div></section>
 <section class="blk ft-w"><h2>${ic('features')}Features &amp; traits <small><i class="shape s-circle"></i> action <i class="shape s-tri"></i> bonus action <i class="shape s-sq"></i> reaction</small></h2><div class="ft-cols">${feats || '<p class="dim">No features.</p>'}</div></section>
 ${foot()}</section>`;
 
@@ -281,5 +283,5 @@ ${o.notes ? `<section class="blk nt"><h2>${ic('story')}Session notes</h2><div cl
   }
 
   const pages = [page1, page2, page3, page4].filter(Boolean);
-  return pages.map((p, i) => p.replace('@@P@@', `${i + 1} of ${pages.length}`)).join('');
+  return pages.join('');
 }

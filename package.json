@@ -9,7 +9,7 @@
     "preview": "astro preview",
     "test:gate": "node scripts/gate-selftest.mjs",
     "test:picker": "node gate/selftest.mjs",
-    "test:sheet": "node --test tests/sheet5e.test.ts",
+    "test:sheet": "node --test tests/sheet5e.test.ts tests/print5e.test.ts",
     "gate:counts": "node gate/build-counts.mjs",
     "auth:dev": "wrangler pages dev",
     "astro": "astro",
