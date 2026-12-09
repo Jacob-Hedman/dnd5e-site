@@ -6,8 +6,8 @@ name: Deploy to Cloudflare Pages
 #   deploy-site  Pages project dnd5e-codex + D1 codex5e-characters (never the 3.5 project or database)
 #   deploy-gate  Pages project codex-gate (the shared sign-in and the 3.5 / 5e picker)
 #
-# Needs one repo secret: CLOUDFLARE_API_TOKEN (Pages · Edit, D1 · Edit). SITE_PASSWORD and
-# SESSION_SECRET live on Cloudflare, on each Pages project, with the same values as dnd35-codex.
+# Needs one repo secret: CLOUDFLARE_API_TOKEN (Pages · Edit, D1 · Edit). SITE_PASSWORD,
+# HANDOFF_SECRET (both as on dnd35-codex) and SESSION_SECRET (own) live on each Pages project.
 on:
   push:
     branches: [main]
@@ -104,8 +104,8 @@ jobs:
               code=$(curl -sS -o body.html -D headers.txt -w '%{http_code}' "https://dnd5e-codex.pages.dev$path" || echo 000)
               if { { [ "$code" = 401 ] && grep -q 'Sign in' body.html; } || { [ "$code" = 303 ] && grep -qi '^location: https://[^[:space:]]*/__go?to=5e&' headers.txt; }; } \
                 && grep -qi '^x-frame-options: DENY' headers.txt; then ok=1; break; fi
-              # 503 = the project has no SITE_PASSWORD / SESSION_SECRET yet: closed, but say so
-              if [ "$code" = 503 ]; then echo "::warning::dnd5e-codex has no SITE_PASSWORD/SESSION_SECRET yet (closed: 503)"; ok=1; break; fi
+              # 503 = the project has no secrets yet: closed, but say so
+              if [ "$code" = 503 ]; then echo "::warning::dnd5e-codex is missing SITE_PASSWORD, SESSION_SECRET or HANDOFF_SECRET (closed: 503)"; ok=1; break; fi
               sleep 10
             done
             if [ "$ok" = 1 ]; then echo "ok   $path -> $code"; else echo "FAIL $path -> $code"; fail=1; fi
@@ -140,7 +140,7 @@ jobs:
           for try in 1 2 3 4 5 6; do
             code=$(curl -sS -o body.html -D headers.txt -w '%{http_code}' https://codex-gate.pages.dev/ || echo 000)
             if [ "$code" = 401 ] && grep -q 'Sign in' body.html && ! grep -q 'Choose an edition' body.html; then echo "ok   / -> 401 login"; exit 0; fi
-            if [ "$code" = 503 ]; then echo "::warning::codex-gate has no SITE_PASSWORD/SESSION_SECRET yet (closed: 503)"; exit 0; fi
+            if [ "$code" = 503 ]; then echo "::warning::codex-gate is missing SITE_PASSWORD, SESSION_SECRET or HANDOFF_SECRET (closed: 503)"; exit 0; fi
             sleep 10
           done
           echo "FAIL / -> $code"; exit 1

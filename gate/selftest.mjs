@@ -7,7 +7,8 @@ import { acceptTicket } from './functions/_lib/handoff.js';
 const ORIGIN = 'https://codex-gate.test';
 const ENV = {
   SITE_PASSWORD: 'test password',
-  SESSION_SECRET: 'test-session-secret',
+  SESSION_SECRET: 'test-gate-session-secret',
+  HANDOFF_SECRET: 'test-handoff-secret',
   SITE_35_URL: 'https://dnd35-codex.test',
   SITE_5E_URL: 'https://dnd5e-codex.test',
 };
@@ -30,6 +31,11 @@ const same = { 'Sec-Fetch-Site': 'same-origin', Origin: ORIGIN };
 {
   const { res } = await call('GET', '/', { env: {} });
   check(res.status === 503, 'no secrets -> 503');
+  {
+    const { HANDOFF_SECRET, ...noHandoff } = ENV;
+    const r = await call('GET', '/', { env: noHandoff });
+    check(r.res.status === 503, 'no HANDOFF_SECRET -> 503');
+  }
 }
 {
   const { res, body } = await call('GET', '/');

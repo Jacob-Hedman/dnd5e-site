@@ -4,11 +4,14 @@
 // SITE_PASSWORD, then sends them here with a short-lived ticket:
 //
 //   GET /__handoff?t=v1.<exp>.<nonce>.<sig>&next=/path
-//   sig = HMAC-SHA256(SESSION_SECRET, "handoff:v1:<audience host>:<exp>:<nonce>:<sha256(SITE_PASSWORD)>")
+//   sig = HMAC-SHA256(HANDOFF_SECRET, "handoff:v1:<audience host>:<exp>:<nonce>:<sha256(SITE_PASSWORD)>")
 //
 // A ticket is good for one site (the audience is this host), for 60 seconds, and once: its nonce
 // is recorded in D1 (table handoff_nonces, migration 0005). Because it signs the password's
 // fingerprint, changing SITE_PASSWORD voids every ticket as well as every session.
+//
+// HANDOFF_SECRET is shared by the gate and both sites; SESSION_SECRET stays each site's own (cookies
+// cannot cross *.pages.dev hosts anyway). Without HANDOFF_SECRET no ticket is minted or accepted.
 //
 // A copy of the same file lives in dnd35-site (server/handoff.js) and dnd5e-site (server/handoff.js)
 // this is the gate's copy: there is no shared package between the sites.
@@ -25,8 +28,10 @@ async function hmacHex(secret, msg) {
   return toHex(await crypto.subtle.sign('HMAC', key, enc.encode(msg)));
 }
 
-const ticketSig = async (env, audience, exp, nonce) =>
-  hmacHex(env.SESSION_SECRET, `handoff:v1:${audience}:${exp}:${nonce}:${await sha256Hex(env.SITE_PASSWORD)}`);
+const ticketSig = async (env, audience, exp, nonce) => {
+  if (!env.HANDOFF_SECRET || !env.SITE_PASSWORD) throw new Error('handoff not configured');
+  return hmacHex(env.HANDOFF_SECRET, `handoff:v1:${audience}:${exp}:${nonce}:${await sha256Hex(env.SITE_PASSWORD)}`);
+};
 
 /** Mint a ticket for `audience` (the target site's host, e.g. "dnd35-codex.pages.dev"). Used by the gate. */
 export async function mintTicket(env, audience, now = Date.now()) {
@@ -44,7 +49,9 @@ export async function acceptTicket(env, audience, ticket, now = Date.now()) {
   if (!m) return false;
   const [, exp, nonce, sig] = m;
   if (Number(exp) * 1000 < now || Number(exp) * 1000 > now + (TICKET_SECONDS + 5) * 1000) return false;
-  if (!safeEqual(await ticketSig(env, audience, exp, nonce), sig)) return false;
+  let want;
+  try { want = await ticketSig(env, audience, exp, nonce); } catch { return false; } // not configured: closed
+  if (!safeEqual(want, sig)) return false;
   if (!env.DB) return true;
   try {
     await env.DB.prepare('DELETE FROM handoff_nonces WHERE exp < ?').bind(Math.floor(now / 1000)).run();

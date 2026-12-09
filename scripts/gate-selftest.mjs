@@ -6,7 +6,7 @@ import { onRequest } from '../functions/_middleware.js';
 import { mintTicket } from '../server/handoff.js';
 
 const ORIGIN = 'https://codex.test';
-const ENV = { SITE_PASSWORD: 'test password', SESSION_SECRET: 'test-session-secret' };
+const ENV = { SITE_PASSWORD: 'test password', SESSION_SECRET: 'test-session-secret', HANDOFF_SECRET: 'test-handoff-secret' };
 const CONTENT = '<html>the codex itself</html>';
 const staticFile = async () =>
   new Response(CONTENT, { headers: { 'Content-Type': 'text/html', 'Cache-Control': 'public, max-age=0, must-revalidate' } });
@@ -239,6 +239,7 @@ for (const path of ['/api', '/api/characters', '/api/entries?name=Fireball', '/d
       ['an expired ticket', await mintTicket(GENV, HOST, Date.now() - 120_000)],
       ['a tampered ticket', (await mintTicket(GENV, HOST)).replace(/.$/, (ch) => (ch === '0' ? '1' : '0'))],
       ['a ticket signed with another password', await mintTicket({ ...GENV, SITE_PASSWORD: 'other' }, HOST)],
+      ['a ticket signed with another handoff secret', await mintTicket({ ...GENV, HANDOFF_SECRET: 'other' }, HOST)],
       ['garbage', 'v1.abc'],
     ];
     for (const [what, t] of bad) {
@@ -253,6 +254,13 @@ for (const path of ['/api', '/api/characters', '/api/entries?name=Fireball', '/d
     const t = await mintTicket(GENV, HOST);
     const { res } = await call('GET', `/__handoff?t=${t}&next=${encodeURIComponent(next)}`, { env: GENV });
     check(res.headers.get('Location') === '/', `handoff next=${JSON.stringify(next)} -> /`);
+  }
+  // a site without HANDOFF_SECRET accepts no ticket
+  {
+    const t = await mintTicket(GENV, HOST);
+    const { HANDOFF_SECRET, ...noHandoff } = GENV;
+    const { cookies } = await call('GET', `/__handoff?t=${t}`, { env: noHandoff });
+    check(!cookies.length, 'no HANDOFF_SECRET -> ticket refused, no session');
   }
   // a nonce table that cannot be written: closed
   {

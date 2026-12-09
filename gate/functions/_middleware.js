@@ -10,7 +10,8 @@
 // The gate holds no Codex content and no data beyond the counts in ../counts.json. Each site keeps
 // its own session cookie; the ticket (./_lib/handoff.js) is how the gate vouches for a reader.
 //
-// Secrets: SITE_PASSWORD, SESSION_SECRET (identical on codex-gate, dnd35-codex and dnd5e-codex).
+// Secrets: SITE_PASSWORD and HANDOFF_SECRET (identical on codex-gate, dnd35-codex and dnd5e-codex),
+// SESSION_SECRET (the gate's own).
 // Variables: SITE_35_URL, SITE_5E_URL (e.g. https://dnd35-codex.pages.dev). The gate never
 // redirects anywhere else.
 
@@ -207,7 +208,7 @@ export async function onRequest(ctx) {
   const { request, env } = ctx;
   const url = new URL(request.url);
 
-  if (!env.SITE_PASSWORD || !env.SESSION_SECRET) {
+  if (!env.SITE_PASSWORD || !env.SESSION_SECRET || !env.HANDOFF_SECRET) {
     return new Response('Authentication is not configured for this deployment.', { status: 503, headers: SECURITY_HEADERS });
   }
 

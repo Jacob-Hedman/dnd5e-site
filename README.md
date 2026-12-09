@@ -27,8 +27,15 @@ no shared package: a fix that matters to both sites is ported by hand.
 3. `GATE_URL` (in `wrangler.toml` here; a Pages variable on `dnd35-codex`) turns this on. Each site
    keeps a local `/__login` as a fallback.
 
-All three Pages projects need the same two secrets: `SITE_PASSWORD`, `SESSION_SECRET`
-(`wrangler pages secret put <NAME> --project-name <project>`). Without them they answer 503.
+Secrets on each Pages project (`wrangler pages secret put <NAME> --project-name <project>`):
+
+| Secret | dnd35-codex | dnd5e-codex | codex-gate |
+|---|---|---|---|
+| `SITE_PASSWORD` | the password | same | same |
+| `HANDOFF_SECRET` (signs tickets) | shared value | same | same |
+| `SESSION_SECRET` (signs cookies) | its own, untouched | its own | its own |
+
+Without them a project answers 503 (the 3.5 site only ignores tickets without `HANDOFF_SECRET`).
 Set each project to **Fail closed** (Settings → Runtime) as on the 3.5 site.
 
 ## Develop
