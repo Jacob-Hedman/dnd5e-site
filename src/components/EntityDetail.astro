@@ -5,6 +5,8 @@
 // Text arrives as HTML rendered by scripts/export-data.mjs (Markdown from dnd5e-db, HTML escaped).
 import { sectionByKind, sectionCode, GROUP_COLOR, hrefFor } from '../lib/sections';
 import { loadFull } from '../lib/data';
+import { highlightHtml } from '../lib/rules';
+import RulesKey from './RulesKey.astro';
 
 interface Props {
   rec: any;
@@ -60,7 +62,12 @@ if (k === 'class') {
     ['Feat', rec.feat],
   ];
 } else if (k === 'magic_item') {
-  head = [rec.item_type, rec.rarity, rec.attunement && `(${rec.attunement})`].filter(Boolean).join(', ');
+  head = [rec.item_type, rec.rarity].filter(Boolean).join(', ');
+  glance = [
+    ['Type', rec.item_type],
+    ['Rarity', rec.rarity ? rec.rarity[0].toUpperCase() + rec.rarity.slice(1) : ''],
+    ['Attunement', rec.attunement ? rec.attunement.replace(/^requires attunement/i, 'Required') : 'No'],
+  ];
 } else if (k === 'equipment') {
   head = rec.subcategory ?? rec.category ?? '';
   glance = [
@@ -100,6 +107,12 @@ const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(
 const longestWord = Math.max(1, ...String(rec.name).split(/[\s\-–—/]+/).map((w) => w.length));
 const code = `${sectionCode(k)}-${rec.rs}`;
 const features = rec.features ?? [];
+// Rules highlighting and links to other entries (rules.ts, links.ts); each entry is linked once per page.
+const hlCtx = { self: Astro.url.pathname.replace(/\/$/, ''), seen: new Set<string>(), rs: rec.rs };
+const hl = (html: string | null | undefined) => highlightHtml(html, hlCtx);
+// Derived tags (scripts/tags.mjs), each a link to the browse page filtered on it.
+const TAG_LABEL: [string, string][] = [['damage', 'Damage'], ['save', 'Saving throw'], ['condition', 'Condition'], ['attack', 'Attack roll'], ['theme', 'Theme']];
+const tagRows = TAG_LABEL.map(([f, label]) => [label, f, (rec.tags?.[f] ?? []) as string[]] as const).filter(([, , v]) => v.length);
 ---
 
 <article class:list={['file', `kind-${k}`]}>
@@ -142,6 +155,7 @@ const features = rec.features ?? [];
 
   <div class="file-body cols">
     <div class="file-main">
+      <RulesKey />
       {
         k === 'monster' ? (
           <div class="statblock">
@@ -194,7 +208,7 @@ const features = rec.features ?? [];
                   <div class="prose-dnd">
                     {(list as any[]).map((a) => (
                       <div class="sb-entry">
-                        <b class="sb-name">{a.name}.</b> <Fragment set:html={a.html} />
+                        <b class="sb-name">{a.name}.</b> <Fragment set:html={hl(a.html)} />
                       </div>
                     ))}
                   </div>
@@ -202,14 +216,14 @@ const features = rec.features ?? [];
               ))}
           </div>
         ) : (
-          rec.html && <div class="prose-dnd" set:html={rec.html} />
+          rec.html && <div class="prose-dnd" set:html={hl(rec.html)} />
         )
       }
 
       {k === 'spell' && rec.higher && (
         <section class="body-block">
           <h2 class="subh">{is2024 ? 'Using a higher-level spell slot' : 'At higher levels'}</h2>
-          <div class="prose-dnd" set:html={rec.higher} />
+          <div class="prose-dnd" set:html={hl(rec.higher)} />
         </section>
       )}
 
@@ -219,7 +233,7 @@ const features = rec.features ?? [];
           <div class="prose-dnd">
             {rec.traits.map((t: any) => (
               <div class="sb-entry">
-                <b class="sb-name">{t.name}.</b> <Fragment set:html={t.html} />
+                <b class="sb-name">{t.name}.</b> <Fragment set:html={hl(t.html)} />
               </div>
             ))}
           </div>
@@ -272,7 +286,7 @@ const features = rec.features ?? [];
           {features.map((f: any) => (
             <section class="feature" id={`f-${slug(f.name)}`}>
               <h3 class="subh">{f.level ? `Level ${f.level} · ` : ''}{f.name}</h3>
-              <div class="prose-dnd" set:html={f.html} />
+              <div class="prose-dnd" set:html={hl(f.html)} />
             </section>
           ))}
         </section>
@@ -280,6 +294,19 @@ const features = rec.features ?? [];
     </div>
 
     <aside class="file-side">
+      {tagRows.length > 0 && (
+        <section class="side-block">
+          <h2 class="subh">Tags</h2>
+          <dl class="tagrows">
+            {tagRows.map(([label, field, vals]) => (
+              <div>
+                <dt>{label}</dt>
+                <dd>{vals.map((v) => <a class="tag tag-link" href={`/${section?.route}?${field}=${encodeURIComponent(v)}`} title={`Every ${section?.singular.toLowerCase()} tagged ${v}`}>{v}</a>)}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      )}
       {k === 'class' && rec.subclasses.length > 0 && (
         <section class="side-block">
           <h2 class="subh">Subclasses <small>{rec.subclasses.length}</small></h2>
@@ -377,6 +404,10 @@ const features = rec.features ?? [];
   .dim { color: var(--color-faint); }
   .side-link { font: 600 13px var(--font-mono); text-transform: uppercase; text-decoration: underline; }
   .file-main :global(.tbl) { overflow-x: auto; }
+  .tagrows { margin: 0; display: grid; gap: 8px; }
+  .tagrows > div { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 6px; align-items: start; }
+  .tagrows dt { font: 600 11px/22px var(--font-mono); text-transform: uppercase; letter-spacing: .05em; color: var(--color-faint); }
+  .tagrows dd { margin: 0; display: flex; flex-wrap: wrap; gap: 4px; }
   .file-main :global(.tbl table) { border-collapse: collapse; margin: 12px 0; font-size: 14px; }
   .file-main :global(.tbl th), .file-main :global(.tbl td) { border: 1px solid #000; padding: 5px 8px; text-align: left; vertical-align: top; }
   .file-main :global(.tbl th) { background: #000; color: #fff; font: 600 11px var(--font-mono); text-transform: uppercase; letter-spacing: .04em; }

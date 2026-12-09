@@ -32,6 +32,7 @@ const inDrawer = DRAWERS.some((s) => isIn(s.route));
 const groups = sectionsByGroup();
 const EXTRA = [
   { href: '/characters/', label: 'Characters' },
+  { href: '/reference/glossary/', label: 'Rules glossary' },
   { href: '/about', label: 'About & sources' },
   { href: `${gate}/__go?to=35`, label: 'Switch to D&D 3.5' },
 ];
@@ -48,6 +49,7 @@ const EXTRA = [
     <meta name="robots" content="noindex, nofollow" />
     <meta name="theme-color" content="#000000" />
     <ClientRouter />
+    <script is:inline src="/hl-pref.js"></script>
   </head>
   <body>
     <a href="#main" class="skip">Skip to content</a>
@@ -115,6 +117,8 @@ const EXTRA = [
     <GlobalSearch />
 
     <script>
+      import { initRules } from '../scripts/rules';
+      document.addEventListener('astro:page-load', initRules);
       const w = window as any;
       if (!w.__shellInit) {
         w.__shellInit = true;

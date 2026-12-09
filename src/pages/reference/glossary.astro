@@ -1,0 +1,35 @@
+---
+// Every highlighted rules term and condition, with its short definition (the glossary cards' text).
+import Layout from '../../components/Layout.astro';
+import { glossary } from '../../lib/glossary';
+const g = Object.values(glossary());
+const terms = g.filter((t) => t.kind === 'term').sort((a, b) => a.name.localeCompare(b.name));
+const conds = g.filter((t) => t.kind === 'condition').sort((a, b) => a.name.localeCompare(b.name));
+---
+
+<Layout title="Rules glossary" description="The rules terms and conditions highlighted in the Codex's rules text.">
+  <div class="cs-wrap">
+    <header class="rb-head">
+      <h1>Rules glossary</h1>
+      <p>The terms and conditions the Codex highlights in rules text. Hover or tap one in any entry to see its card. Short summaries of the SRD 5.1 and 5.2.1 (CC-BY-4.0).</p>
+    </header>
+    <h2 class="cs-h">Rules terms</h2>
+    <dl class="gl-list">
+      {terms.map((t) => (<div id={t.key}><dt>{t.name}</dt><dd>{t.text}</dd></div>))}
+    </dl>
+    <h2 class="cs-h" style="margin-top:28px">Conditions</h2>
+    <dl class="gl-list">
+      {conds.map((t) => (<div id={t.key}><dt><a href={t.href}>{t.name}</a></dt><dd>{t.text}</dd></div>))}
+    </dl>
+  </div>
+</Layout>
+
+<style>
+  .gl-list { display: grid; gap: 0; margin: 0; }
+  .gl-list > div { display: grid; grid-template-columns: minmax(0, 220px) minmax(0, 1fr); gap: 4px 20px; padding: 10px 0; border-bottom: 1px solid #000; scroll-margin-top: 120px; }
+  .gl-list > div:target { background: var(--color-sodium); }
+  .gl-list dt { font: 800 16px var(--font-sans); text-transform: uppercase; }
+  .gl-list dt a { text-decoration: underline; text-underline-offset: 3px; }
+  .gl-list dd { margin: 0; font-size: 15px; line-height: 1.5; }
+  @media (max-width: 640px) { .gl-list > div { grid-template-columns: minmax(0, 1fr); } }
+</style>
