@@ -168,3 +168,5 @@ tr:hover td .s5-fxb, td .s5-fxb:focus-visible { opacity: 1; }
 .s5-itemfx li { border-left: 4px solid #1f7a3a; padding: 2px 8px; font-size: 14px; }
 .s5-itemfx li.is-off { border-color: var(--color-soft); color: var(--color-faint); }
 .s5-itemfx small { font: 500 11px var(--font-mono); text-transform: uppercase; color: var(--color-faint); }
+.s5-fxend { margin-left: 6px; border: 0; background: none; font: 700 14px/1 var(--font-mono); cursor: pointer; padding: 0 2px; }
+.s5-fxend:hover { background: #000; color: var(--color-sodium); }

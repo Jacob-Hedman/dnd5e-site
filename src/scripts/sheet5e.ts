@@ -90,7 +90,7 @@ export function initSheet5e() {
   const sec = (n: string, title: string, body: string, tools = '') =>
     `<section class="s5-sec" data-tab="${TAB_OF[title] ?? 'all'}"><h2 class="cs-sh"><span class="sn">${n}</span>${esc(title)}${tools}</h2>${body}</section>`;
   /** A small ± button that adds an effect on a target (a spell, item or mutagen that changes that number). */
-  const fxb = (target: string, what: string) => `<button type="button" class="s5-fxb" data-fx-add="${target}" title="Add an effect on ${esc(what)} (a spell, item or condition that changes it)" aria-label="Add an effect on ${esc(what)}">±</button>`;
+  const fxb = (target: string, what: string) => `<button type="button" class="s5-fxb" data-fx-add="${target}" title="Temporary effect on ${esc(what)} (a spell, potion, mutagen or condition). The base score stays as it is." aria-label="Add a temporary effect on ${esc(what)}">±</button>`;
   /** A computed number you roll: click rolls d20 + it (with advantage/disadvantage from effects). */
   const rollo = (path: string, name: string, cls = '') => `<button type="button" class="s5-rollb ${cls}" data-roll="${path}" data-roll-name="${esc(name)}" title="Roll d20 ${'+'} this">${out(path, true)}</button>`;
   const del = (list: string, i: number) => `<button type="button" class="cmp-btn s5-x" data-del="${list}" data-i="${i}" aria-label="Remove">×</button>`;
@@ -175,7 +175,7 @@ export function initSheet5e() {
   </div>
 </div>
 <div class="cs-abs" role="list" aria-label="Ability checks">${abs}</div>
-<p class="s5-key">Tap a number to roll it. <b>Big number</b> = what you add to the d20 (the modifier); the small box is the score. Something that changes a number (a spell, item, mutagen) goes in an effect: <span class="s5-fxb-k">±</span>.</p>
+<p class="s5-key">Tap a number to roll it. <b>Big number</b> = what you add to the d20 (the modifier); the small box is the score. A temporary change (a spell, potion, mutagen) goes in an effect: <span class="s5-fxb-k">±</span>. Permanent increases come with the level-up.</p>
 <div class="cs-rolls"><div class="cs-svs s5-svs" role="list" aria-label="Saving throws">${svs}</div><div class="cs-atks s5-atks">${atks || '<p class="s5-empty">No attacks yet: add a weapon on the Gear tab.</p>'}</div></div>`;
   };
   const SHIELD = 'M50 3 L95 14 V52 C95 82 75 102 50 113 C25 102 5 82 5 52 V14 Z';
@@ -457,7 +457,7 @@ ${groups || '<p class="s5-empty">Nothing carried yet. “+ Add items” finds we
           .map((m, j) => `<div class="s5-fxmod">${sel(`effects.${i}.mods.${j}.target`, FX_TARGETS)}${sel(`effects.${i}.mods.${j}.kind`, FX_KINDS)}${m.kind === 'bonus' || m.kind === 'set' ? inp(`effects.${i}.mods.${j}.value`, 'num', 'class="cs-num" aria-label="Value"') : ''}<button type="button" class="cmp-btn s5-x" data-delmod="${i}.${j}" aria-label="Remove modifier">×</button></div>`)
           .join('');
         return `<div class="s5-fx${e.on ? '' : ' is-off'}">
-  <div class="s5-fx-h"><label class="cs-check">${chk(`effects.${i}.on`, 'aria-label="Active"')}<span>On</span></label>${inp(`effects.${i}.name`, 'text', 'class="s5-fname" placeholder="Effect name" aria-label="Effect"')}${del('effects', i)}</div>
+  <div class="s5-fx-h"><label class="cs-check">${chk(`effects.${i}.on`, 'aria-label="Active"')}<span>On</span></label>${inp(`effects.${i}.name`, 'text', 'class="s5-fname" placeholder="Effect name" aria-label="Effect"')}${sel(`effects.${i}.until`, [['', 'Until removed'], ['short', 'Until a rest'], ['long', 'Until a long rest']])}${del('effects', i)}</div>
   ${mods}<div class="s5-fx-f"><button type="button" class="cmp-btn" data-addmod="${i}">+ Modifier</button>${inp(`effects.${i}.note`, 'text', 'placeholder="Note (what the sheet can’t count)" aria-label="Note" class="cs-grow"')}</div>
 </div>`;
       })
@@ -470,8 +470,8 @@ ${groups || '<p class="s5-empty">Nothing carried yet. “+ Add items” finds we
       'Effects',
       `${rows || '<p class="s5-empty">No effects. Add one for a spell, item, mutagen or condition, or press ± next to any number.</p>'}
 ${sh.inventory.some((i) => i.mods.length) ? `<h3 class="s5-lv">From items</h3><ul class="s5-itemfx">${sh.inventory.filter((i) => i.mods.length).map((i) => { const on = i.equipped && (!i.attune || i.attuned); return `<li class="${on ? '' : 'is-off'}"><b>${esc(i.name)}</b> ${esc(fxText(i.mods))} <small>${on ? 'applies now' : i.attune && !i.attuned ? 'needs attunement (Gear tab)' : 'not worn (Gear tab)'}</small></li>`; }).join('')}</ul>` : ''}
-<div class="cs-adds"><button type="button" class="cmp-btn cs-primary" data-add="effects">+ Effect</button>${mut}</div>
-<p class="cs-hint">Switched-on effects change the numbers they target. A changed number is outlined; ▲ marks advantage, ▼ disadvantage. Hover it for the effects behind it.</p>`,
+<div class="cs-adds s5-gear-adds"><button type="button" class="cmp-btn cs-primary" data-add="effects">+ Temporary effect</button>${mut}${sh.effects.length ? '<button type="button" class="cmp-btn" data-fx-endall>End all effects</button>' : ''}</div>
+<p class="cs-hint">Effects are temporary changes (spells, potions, mutagens, conditions); they never change the base scores. A rest ends the effects set to end on it. Switched-on effects change the numbers they target. A changed number is outlined; ▲ marks advantage, ▼ disadvantage. Hover it for the effects behind it.</p>`,
     );
   };
 
@@ -590,13 +590,13 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
       tile?.classList.toggle('is-drained', !!f && f.bonus < 0);
     }
     const fx = [
-      ...sh.effects.filter((e) => e.on && e.mods.length).map((e) => [e.name || 'Effect', 'Effect'] as const),
-      ...sh.inventory.filter((i) => i.mods.length && i.equipped && (!i.attune || i.attuned)).map((i) => [i.name, 'Item'] as const),
+      ...sh.effects.map((e, i) => [e, i] as const).filter(([e]) => e.on && e.mods.length).map(([e, i]) => [e.name || 'Effect', e.until === 'long' ? 'Temp · long rest' : e.until === 'short' ? 'Temp · rest' : 'Temp', i] as const),
+      ...sh.inventory.filter((i) => i.mods.length && i.equipped && (!i.attune || i.attuned)).map((i) => [i.name, 'Item', -1] as const),
     ];
     const tags = [
       `<li><small>Prof.</small>${signed(d.pb)}</li>`,
       sh.combat.inspiration ? `<li class="is-gold"><small>Inspiration</small>★</li>` : '',
-      ...fx.map(([n, k]) => `<li class="is-gold s5-fxtag"><small>${k}</small>${esc(n)}</li>`),
+      ...fx.map(([n, k, i]) => `<li class="is-gold s5-fxtag"><small>${k}</small>${esc(n)}${i >= 0 && !readonly ? `<button type="button" class="s5-fxend" data-fx-end="${i}" title="End this effect" aria-label="End ${esc(n)}">×</button>` : ''}</li>`),
     ];
     heroEl.querySelector('[data-hero-tags]')!.innerHTML = tags.join('');
   }
@@ -737,7 +737,7 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
       const name = (el as unknown as HTMLSelectElement).value;
       const m = MUTAGENS[name]?.(bhLevel());
       if (!m) return;
-      const eff: Effect = { name: `Mutagen: ${name}`, on: true, note: m.note ?? '', mods: m.mods.map(([target, kind, value]) => ({ target, kind, value: value ?? 0 })) };
+      const eff: Effect = { name: `Mutagen: ${name}`, on: true, note: m.note ?? '', until: 'long', mods: m.mods.map(([target, kind, value]) => ({ target, kind, value: value ?? 0 })) };
       sh.effects.push(eff);
       return changed(true);
     }
@@ -782,13 +782,24 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
         spells: { name: '', level: 0 },
         features: { name: '' },
         inventory: { name: '' },
-        effects: { name: '', mods: [{ target: 'ac', kind: 'bonus', value: 1 }] },
+        effects: { name: '', until: 'long', mods: [{ target: 'ac', kind: 'bonus', value: 1 }] },
       };
       const n = normalize({ [add]: [blank[add]] }) as any;
       const wasFull = add === 'classes' && sh.combat.hp === d.hpMax && sh.combat.hpMaxOverride === null;
       (sh as any)[add].push(n[add][0]);
       if (wasFull) sh.combat.hp = derive(sh).hpMax;
       return changed(true);
+    }
+    const fe = t.closest<HTMLElement>('[data-fx-end]')?.dataset.fxEnd;
+    if (fe != null) {
+      const [gone] = sh.effects.splice(Number(fe), 1);
+      changed(true);
+      return status(`Ended ${gone?.name || 'the effect'}`);
+    }
+    if (t.closest('[data-fx-endall]')) {
+      sh.effects = [];
+      changed(true);
+      return status('All temporary effects ended');
     }
     const roll = t.closest<HTMLElement>('[data-roll]');
     if (roll) return rollFor(roll);
@@ -853,12 +864,14 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
         back -= r;
       }
       if (c.exhaustion > 0) c.exhaustion -= 1;
+      sh.effects = sh.effects.filter((e) => !e.until);
       if (rulesCache) restResources(sh, resources(sh, rulesCache.classes), 'long');
       else sh.resUsed = {};
       return changed(true);
     }
     if (act === 'short-rest') {
       sh.pactUsed = 0;
+      sh.effects = sh.effects.filter((e) => e.until !== 'short');
       if (rulesCache) restResources(sh, resources(sh, rulesCache.classes), 'short');
       status('Short rest: Pact Magic slots and short-rest resources are back. Spend hit dice above.');
       return changed(true);
@@ -959,18 +972,20 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
     const isAb = (ABILITIES as readonly string[]).includes(target);
     const wrap = document.createElement('div');
     wrap.className = 's5-qfx';
-    wrap.innerHTML = `<p class="cs-hint">An effect changes a number while it is on, and is listed on the Effects tab, where it can be switched off or removed. The base score stays as it is.</p>
+    wrap.innerHTML = `<p class="cs-hint">For temporary changes: a spell, potion, mutagen or condition. The base score is never changed (an Ability Score Improvement comes with the level-up, or in Edit mode). The effect shows as a tag in the header, where × ends it, and on the Effects tab.</p>
 <label class="cs-hf"><input name="name" placeholder="e.g. Bull’s Strength, Bless, Ring of Protection" /><span>What is it?</span></label>
 <div class="cs-row"><label class="cs-hf"><select name="target">${FX_TARGETS.map(([k, l]) => `<option value="${k}"${k === target ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select><span>Changes</span></label>
 <label class="cs-hf"><select name="kind"><option value="bonus">Bonus (+ or −)</option><option value="adv">Advantage</option><option value="dis">Disadvantage</option>${isAb ? '<option value="set">Sets the score to</option>' : ''}</select><span>How</span></label>
 <label class="cs-hf"><input name="value" inputmode="numeric" value="${isAb ? 2 : 1}" /><span>By (bonus) or to (score)</span></label></div>`;
-    const v = await ask(root, `Add an effect on ${what}`, wrap, 'Add effect');
+    wrap.insertAdjacentHTML('beforeend', `<label class="cs-hf"><select name="until"><option value="">Until I remove it</option><option value="short">Until a short or long rest</option><option value="long" selected>Until a long rest</option></select><span>Lasts</span></label>`);
+    const v = await ask(root, `Temporary effect on ${what}`, wrap, 'Add effect');
     if (!v) return;
     const kind = (['bonus', 'adv', 'dis', 'set'].includes(v.kind) ? v.kind : 'bonus') as EffMod['kind'];
     const value = Math.trunc(Number(v.value.replace('−', '-')) || 0);
     if ((kind === 'bonus' || kind === 'set') && !value) return status('No effect added: give a number', true);
     const label = v.name.trim() || `${what} ${kind === 'bonus' ? signed(value) : kind === 'set' ? value : kind === 'adv' ? 'advantage' : 'disadvantage'}`;
-    sh.effects.push({ name: label, on: true, note: '', mods: [{ target: v.target || target, kind, value }] });
+    const until = v.until === 'short' || v.until === 'long' ? v.until : '';
+    sh.effects.push({ name: label, on: true, note: '', until, mods: [{ target: v.target || target, kind, value }] });
     changed(true);
     status(`Effect added: ${label}. Switch it off on the Effects tab.`);
   }
