@@ -112,7 +112,13 @@ export function initSheet5e() {
     sec(
       '00',
       'Identity',
-      `<div class="cs-head">
+      `${sh.classes.length ? '' : `<div class="s5-start"><b>Start here</b><ol>
+<li>Type a name below and pick the <b>Rules</b> (2014 or 2024).</li>
+<li>On the <b>Abilities &amp; skills</b> tab, type your six scores in the <b>Base</b> column.</li>
+<li>Back here: <b>Choose</b> a species, then a background.</li>
+<li>In <b>Classes</b>: <b>+ Class from the Codex</b>, then <b>+1</b> for each further level.</li>
+<li><b>Gear</b> tab: <b>+ Add items</b>. Casters: <b>Spells</b> tab. Then switch to <b>Play</b> (top right) and tap any number to roll.</li></ol>
+<p><button type="button" class="cmp-btn cs-primary" data-act="guide">Make my character step by step →</button></p><small>Everything saves by itself. Each step can be skipped.</small></div>`}<div class="cs-head">
     <div style="--w:4;--wn:6" class="cs-hf">${inp('header.name')}<span>Character name</span></div>
     <div style="--w:2;--wn:3" class="cs-hf">${inp('header.player')}<span>Player</span></div>
     <div style="--w:2;--wn:3" class="cs-hf">${sel('ruleset', [['2024', '2024 rules'], ['2014', '2014 rules']])}<span>Rules</span></div>
@@ -712,6 +718,7 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
     setMode((localStorage.getItem('cs5-mode') as 'play' | 'edit' | null) ?? (sh.classes.length ? 'play' : 'edit'));
     draw();
     heroEl.classList.add('is-in');
+    if (!sh.classes.length && !/^#tab-/.test(location.hash)) setTab('build');
     status(`Saved ${when(r.updated)}`);
     const addQ = new URLSearchParams(location.search).get('add');
     if (!rulesCache || addQ)
@@ -880,6 +887,7 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
     }
     if (act === 'features') return addFeatures();
     if (act === 'add-items') return addItems();
+    if (act === 'guide') return guide();
     if (act === 'portrait') return portraitDialog();
     if (act === 'export') return exportJson();
     if (act === 'history') return history();
@@ -1060,6 +1068,63 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
   }
   setTab(/^#tab-(\w+)/.exec(location.hash)?.[1] ?? 'combat');
 
+  // ------------------------------------------------------------------------------------------ new character, step by step
+  // Rules and name -> ability scores -> species -> background -> class and level -> gear -> spells. Cancel skips a step.
+  async function guide() {
+    if (readonly) return status('Unlock the sheet to edit it', true);
+    const R = await getRules();
+    if (!R) return;
+    const step = (n: number, t: string) => `Step ${n} of 7 · ${t}`;
+    const intro = (t: string) => `<p class="cs-hint">${t} Cancel skips this step.</p>`;
+    // 1. name and rules
+    let v = await ask(root, step(1, 'Name and rules'), `${intro('Who is it, and which rules does your table use? Ask your DM if unsure.')}
+<label class="cs-hf"><input name="name" value="${esc(sh.header.name)}" placeholder="Character name" /><span>Character name</span></label>
+<label class="cs-hf"><input name="player" value="${esc(sh.header.player)}" /><span>Player</span></label>
+<label class="cs-hf"><select name="rs"><option value="2024"${sh.ruleset === '2024' ? ' selected' : ''}>2024 rules (newer)</option><option value="2014"${sh.ruleset === '2014' ? ' selected' : ''}>2014 rules</option></select><span>Rules</span></label>`, 'Next');
+    if (v) {
+      sh.header.name = v.name.trim();
+      sh.header.player = v.player.trim();
+      sh.ruleset = v.rs === '2014' ? '2014' : '2024';
+      changed(true);
+    }
+    // 2. ability scores
+    const arr = [15, 14, 13, 12, 10, 8];
+    v = await ask(root, step(2, 'Ability scores'), `${intro('Type the six scores you rolled or bought. No rolls? Use the standard array: 15, 14, 13, 12, 10 and 8, the highest in what your class uses most. Species and background bonuses come in the next steps.')}
+<div class="s5-gab">${ABILITIES.map((a, i) => `<label class="cs-hf"><input name="${a}" inputmode="numeric" value="${sh.abilities[a].base !== 10 || sh.classes.length ? sh.abilities[a].base : arr[i]}" /><span>${AB_NAME[a]}</span></label>`).join('')}</div>`, 'Next');
+    if (v) {
+      for (const a of ABILITIES) sh.abilities[a].base = Math.max(1, Math.min(30, Math.trunc(Number(v[a]) || 10)));
+      changed(true);
+    }
+    // 3. species, 4. background
+    await ask(root, step(3, 'Species'), intro('Next, choose a species (elf, dwarf, human…). Its page in the Codex says what it gives.'), 'Choose a species') && (await pickFromCodex('species'));
+    await ask(root, step(4, 'Background'), intro('Then a background: what the character did before adventuring. It gives skills and (in 2024) ability bonuses.'), 'Choose a background') && (await pickFromCodex('background'));
+    // 5. class and level
+    v = await ask(root, step(5, 'Class and level'), `${intro('Now the class. New characters usually start at level 1; your DM may say otherwise.')}
+<label class="cs-hf"><input name="lv" inputmode="numeric" value="1" /><span>Starting level</span></label>`, 'Choose a class');
+    if (v) {
+      const before = sh.classes.length;
+      await pickFromCodex('class');
+      const c = sh.classes[before];
+      const want = Math.max(1, Math.min(20, Math.trunc(Number(v.lv) || 1)));
+      for (let l = c?.levels ?? want; c && l < want; l++) {
+        const had = c.levels;
+        await levelUp(c.slug);
+        if (c.levels === had) break;
+      }
+    }
+    // 6. gear
+    if (await ask(root, step(6, 'Gear'), intro('Weapons, armour and gear. Your class and background list starting equipment on their pages. Tick Worn for armour and Wielded for weapons afterwards on the Gear tab.'), 'Add items')) {
+      await addItems();
+      setTab('gear');
+    }
+    // 7. spells
+    const caster = sh.classes.some((c) => c.caster !== 'none');
+    if (caster && (await ask(root, step(7, 'Spells'), intro('Your class casts spells. Add them one at a time; the Spells tab shows how many you may have.'), 'Add a spell'))) await pickFromCodex('spell');
+    draw();
+    setTab(caster ? 'spells' : 'combat');
+    status('Done. Switch to Play (top right) and tap any number to roll.');
+  }
+
   // ------------------------------------------------------------------------------------------ adding items
   const ITEM_CATS: [string, string, (x: any) => boolean][] = [
     ['weapon', 'Weapons', (x) => x.category === 'weapon'],
@@ -1195,7 +1260,7 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
     show();
     const v = await ask(root, title, wrap, '');
     if (!v || !chosen) return;
-    applyPick(kind, chosen, R);
+    return applyPick(kind, chosen, R);
   }
 
   /** ?add=kind:slug from an entry page's "+ Character": apply it as the matching Codex pick, once. */
