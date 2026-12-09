@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   normalize, newSheet, derive, mod, profBonus, spellSlots, pactMagic, parseAc, classFromCodex, itemFromCodex, type ClassEntry,
-  planLevel, applyLevel, removeLevel, splitOptions, featAbility, profsFromText, backgroundSkills, prereqProblems, speciesBonuses, spellLimits, resources, restResources, fxFor, fxKeys, type RClass, type RSub,
+  planLevel, applyLevel, removeLevel, splitOptions, featAbility, profsFromText, backgroundSkills, prereqProblems, speciesBonuses, spellLimits, resources, restResources, fxFor, fxKeys, magicItemFromCodex, type RClass, type RSub,
 } from '../src/lib/sheet5e.ts';
 
 const cls = (p: Partial<ClassEntry>): ClassEntry => ({ slug: '', name: 'X', levels: 1, subclass: '', hitDie: 8, caster: 'none', castAbility: '', hp: [], ...p });
@@ -345,4 +345,23 @@ test('effects: bonuses, set scores, advantage marks and passive ±5', () => {
   assert.equal(f.dis, true);
   assert.deepEqual(f.from, ['Mutagen: Potency']);
   assert.equal(fxFor(d.fx, fxKeys('skills.athletics')).bonus, 0);
+});
+
+test('magic items: presets and effects only while worn (and attuned)', () => {
+  const { item } = magicItemFromCodex({ slug: 'cloak-of-protection', name: 'Cloak of Protection', type: 'Wondrous item', rarity: 'uncommon', attunement: 'requires attunement' });
+  assert.equal(item.attune, true);
+  assert.equal(item.mods.length, 2);
+  const g = magicItemFromCodex({ slug: 'g', name: 'Gauntlets of Ogre Power', type: 'Wondrous item', rarity: 'uncommon', attunement: 'requires attunement' }).item;
+  const sh = sheet({ abilities: { str: { base: 10 }, dex: { base: 10 }, con: { base: 10 }, int: { base: 10 }, wis: { base: 10 }, cha: { base: 10 } }, inventory: [item, g] });
+  assert.equal(derive(sh).ac.total, 10);
+  sh.inventory[0].attuned = true;
+  sh.inventory[1].attuned = true;
+  const d = derive(sh);
+  assert.equal(d.ac.total, 11);
+  assert.equal(d.saves.wis, 1);
+  assert.equal(d.scores.str, 19);
+  sh.inventory[1].equipped = false;
+  assert.equal(derive(sh).scores.str, 10);
+  const w = magicItemFromCodex({ slug: 'w', name: 'Weapon, +2', type: 'Weapon (any)', rarity: 'rare', attunement: null });
+  assert.equal(w.attack?.magic, 2);
 });

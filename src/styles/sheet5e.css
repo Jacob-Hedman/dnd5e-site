@@ -21,7 +21,7 @@
 .s5-skills td:first-child { width: 86px; }
 .s5-skills td:nth-child(3) { width: 56px; }
 .s5-skills td:nth-child(4) { width: 56px; }
-.s5-abil td { width: 13%; }
+.s5-abil th.cs-lab { width: 46px; }
 .s5-mini { margin-top: 8px; align-items: center; }
 .s5-mini > label:first-child { flex: 0 0 90px; }
 .s5-pass { display: flex; gap: 8px; margin: 10px 0 0; }
@@ -86,7 +86,7 @@
 .s5-fx-h, .s5-fx-f, .s5-fxmod { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 3px 0; }
 .s5-fx-h .s5-fname { flex: 1 1 14em; font-weight: 600; }
 .s5-fx-f .cs-grow { flex: 1 1 16em; }
-.s5-fxd { outline: 2px dashed currentColor; outline-offset: 1px; border-radius: 3px; cursor: help; }
+.s5-fxd { cursor: help; text-decoration: underline 2px; text-underline-offset: 3px; }
 .s5-fx-up { color: #1f7a3a; }
 .s5-fx-down { color: #a3262a; }
 .s5-fxd[data-adv]::after { content: attr(data-adv); font-size: .7em; margin-left: 2px; vertical-align: super; }
@@ -96,3 +96,75 @@
 .s5-fx-h .cs-check, .s5-fx-f .cmp-btn, .s5-fx .s5-x { flex: 0 0 auto; }
 .s5-fx-h input.s5-fname { width: auto; }
 .cs-adds [data-mutagen] { width: auto; }
+
+/* ---------------------------------------------------------------- hero additions for 5e */
+.s5-abw { position: relative; display: grid; min-width: 0; }
+.s5-abw .cs-ab { width: 100%; }
+.s5-abw > .s5-fxb { position: absolute; right: -6px; top: -8px; z-index: 2; }
+.s5-svs { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.s5-svs .cs-sv { grid-template-columns: minmax(0, 1fr); padding: 6px 8px; }
+.s5-svs .cs-sv b { font-size: 24px; }
+.s5-pdot { display: inline-block; width: 8px; height: 8px; margin-left: 5px; border: 1.5px solid currentColor; border-radius: 50%; vertical-align: 0; }
+.s5-pdot.is-on { background: var(--color-red); border-color: var(--color-red); }
+.cs-rolls { grid-template-columns: minmax(0, 1fr); }
+.s5-atks { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); display: grid; }
+.s5-atk { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: auto auto; }
+.s5-atk .gi { grid-row: span 2; font-size: 26px; }
+.s5-atk small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.s5-atk-d { grid-column: 3; grid-row: 1 / span 2; font: 700 13px var(--font-mono); text-align: right; max-width: 9em; }
+.s5-key { margin: 10px 8px 0 0; font: 500 12.5px/1.5 var(--font-sans); color: var(--color-faint); }
+.s5-key b { color: #000; }
+.s5-fxb, .s5-fxb-k { display: inline-grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 1.5px solid #000; background: #fff; color: #000; font: 700 13px/1 var(--font-mono); cursor: pointer; vertical-align: middle; }
+.s5-fxb:hover { background: var(--color-sodium); }
+.s5-fxb-k { cursor: default; width: 16px; height: 16px; font-size: 11px; }
+.is-readonly .s5-fxb { display: none; }
+td .s5-fxb { margin-left: 4px; opacity: .45; }
+tr:hover td .s5-fxb, td .s5-fxb:focus-visible { opacity: 1; }
+.s5-rollb { min-width: 52px; padding: 2px 6px; border: 2px solid #000; background: #fff; font: 900 18px var(--font-sans); font-variant-numeric: tabular-nums; cursor: pointer; }
+.s5-rollb:hover { background: var(--color-sodium); box-shadow: 3px 3px 0 #000; transform: translate(-1px, -1px); }
+.s5-roll { white-space: nowrap; text-align: center; }
+.s5-sc { white-space: nowrap; }
+.s5-abil th { font-size: 11px; }
+.s5-skills td:first-child { width: 70px; }
+.cs-die.is-drop { opacity: .4; text-decoration: line-through; }
+.cs-toast .cs-die { display: inline-block; min-width: 1.6em; margin: 0 2px; padding: 0 4px; border: 1.5px solid #fff; text-align: center; font-weight: 700; }
+.cs-toast .cs-die.is-20 { background: var(--color-sodium); color: #000; }
+.cs-toast .cs-die.is-1 { background: var(--color-red); }
+.cs-tags .s5-fxtag { max-width: 22em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Play mode: read and roll; the fields that build the numbers wait in Edit mode */
+.is-play .s5-edit, .is-play .cs-adds:not(.s5-gear-adds), .is-play .s5-x, .is-play .s5-lvb { display: none !important; }
+.is-play .s5-sheet :is(input:not([type=checkbox]), select, textarea) { border-color: transparent; background-color: transparent; }
+.is-play .s5-sheet :is(input:not([type=checkbox]), select, textarea):hover { border-color: var(--color-soft); }
+.is-play .s5-sheet :is(input:not([type=checkbox]), select, textarea):focus { border-color: #000; background-color: #fff; }
+.is-play .s5-sheet select { appearance: none; -webkit-appearance: none; }
+/* equipment */
+.s5-gear-adds { margin-bottom: 8px; }
+.s5-inv td { vertical-align: top; }
+.s5-itemc { min-width: 260px; }
+.s5-ifx { display: block; margin-top: 3px; font: 600 12px var(--font-mono); color: #1f7a3a; }
+.s5-ifx.is-off { color: var(--color-faint); text-decoration: line-through; }
+.s5-iac { display: inline-block; margin-top: 3px; padding: 0 6px; border: 1.5px solid #000; font: 700 12px var(--font-mono); }
+.s5-inote { display: block; color: var(--color-faint); font-size: 12px; }
+.s5-inv tr.is-active { box-shadow: inset 4px 0 0 #1f7a3a; }
+.s5-use { display: inline-flex; flex-direction: column; align-items: center; gap: 2px; font: 600 9.5px var(--font-mono); text-transform: uppercase; color: var(--color-faint); }
+.s5-imods { margin-top: 6px; }
+.s5-cats { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; }
+.s5-cats .is-on { background: #000; color: #fff; }
+.s5-items button { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+.s5-items button > small { grid-column: 1; }
+.s5-items button > em { grid-column: 2; grid-row: 1 / span 2; align-self: center; font: 700 11px var(--font-mono); font-style: normal; text-transform: uppercase; padding: 2px 8px; border: 2px solid #000; }
+.s5-items button.is-added > em { background: #1f7a3a; color: #fff; border-color: #1f7a3a; }
+.s5-added { margin: 0 0 6px; font: 600 12px var(--font-mono); color: #1f7a3a; }
+.s5-qfx .cs-row { gap: 10px; flex-wrap: wrap; }
+@media (max-width: 760px) { .s5-svs { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
+.cs-hero .s5-fxd { text-decoration: none; }
+.cs-hero .cs-ab .s5-fx-up, .cs-hero .cs-sv .s5-fx-up { color: #1f7a3a; }
+.cs-hero .cs-acb .s5-fx-up { color: #1f7a3a; }
+.cs-hero .s5-fxd[data-adv]::after { font-size: .55em; }
+.cs-acsub dd { font-size: 13px; text-align: right; overflow-wrap: anywhere; }
+.cs-mini small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.s5-itemfx { list-style: none; padding: 0; margin: 0 0 10px; display: grid; gap: 4px; }
+.s5-itemfx li { border-left: 4px solid #1f7a3a; padding: 2px 8px; font-size: 14px; }
+.s5-itemfx li.is-off { border-color: var(--color-soft); color: var(--color-faint); }
+.s5-itemfx small { font: 500 11px var(--font-mono); text-transform: uppercase; color: var(--color-faint); }

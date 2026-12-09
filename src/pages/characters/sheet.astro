@@ -1,27 +1,50 @@
 ---
 // A 5e character sheet from the shared library (/characters/sheet/?id=…). The page is a static shell:
-// src/scripts/sheet5e.ts loads the sheet from /api/characters/:id, draws it, works out every total with
+// src/scripts/sheet5e.ts loads the sheet from /api/characters/:id, draws the hero (portrait, hit points,
+// armour class, abilities, saves, attacks) and the tabbed sections, works out every total with
 // src/lib/sheet5e.ts and saves changes back on its own (a moment after the last edit). Every save keeps
 // the version it replaced (History), and Export downloads the whole sheet as JSON.
+// Look and layout follow the 3.5 Codex sheet (src/styles/sheet-hero.css): Play / Edit modes, the black hero plate, tabs.
 import Layout from '../../components/Layout.astro';
+import { gi } from '../../lib/gameicons';
+import '../../styles/sheet-hero.css';
 import '../../styles/sheet5e.css';
+
+const TABS: [string, string, string][] = [
+  ['combat', 'Combat', 'combat'], ['abilities', 'Abilities & skills', 'abilities'], ['effects', 'Effects', 'mods'], ['spells', 'Spells', 'spells'],
+  ['features', 'Features', 'features'], ['gear', 'Gear', 'gear'], ['story', 'Story', 'story'], ['build', 'Build', 'build'], ['all', 'Everything', 'all'],
+];
 ---
 
 <Layout title="Character sheet" description="A 5e character sheet from the Codex character library.">
-  <div class="cs-wrap" data-sheet5e>
+  <div class="cs-wrap is-play" data-sheet5e>
     <div class="cs-bar" role="toolbar" aria-label="Sheet">
       <a class="cs-back" href="/characters/">← Characters</a>
       <span class="cs-status" data-status aria-live="polite">Loading…</span>
       <span class="cs-tools">
+        <span class="cs-mode" role="group" aria-label="Sheet mode">
+          <button type="button" data-mode="play" aria-pressed="true" title="Play: a clean sheet to read and roll from">Play</button>
+          <button type="button" data-mode="edit" aria-pressed="false" title="Edit: every field, add and remove rows">Edit</button>
+        </span>
         <button type="button" class="cmp-btn" data-act="unlock" hidden>Unlock to edit</button>
-        <button type="button" class="cmp-btn" data-act="history">History</button>
-        <button type="button" class="cmp-btn" data-act="export">Export</button>
-        <button type="button" class="cmp-btn" data-act="pin">PIN</button>
-        <button type="button" class="cmp-btn" data-act="delete">Delete</button>
+        <details class="cs-more">
+          <summary class="cmp-btn" aria-label="More actions">More ▾</summary>
+          <div class="cs-more-menu">
+            <button type="button" class="cmp-btn" data-act="history">History</button>
+            <button type="button" class="cmp-btn" data-act="export">Export</button>
+            <button type="button" class="cmp-btn" data-act="pin">PIN</button>
+            <button type="button" class="cmp-btn" data-act="delete">Delete</button>
+          </div>
+        </details>
       </span>
     </div>
+    <header class="cs-hero" data-hero></header>
+    <nav class="cs-tabs" aria-label="Sheet sections" data-tabs>
+      {TABS.map(([k, label, icon]) => <a href={`#tab-${k}`} data-tab-link={k}><span set:html={gi(icon)} /><span>{label}</span></a>)}
+    </nav>
     <div class="cs-banner" data-banner hidden></div>
-    <fieldset class="cs-sheet s5-sheet" data-root disabled></fieldset>
+    <fieldset class="cs-sheet s5-sheet" data-root data-view="combat" disabled></fieldset>
+    <div class="cs-toast" data-toast hidden role="status" aria-live="polite"></div>
 
     <dialog class="cs-dlg is-wide" data-dlg>
       <form method="dialog">

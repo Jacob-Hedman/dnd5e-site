@@ -41,7 +41,8 @@ export interface ClassEntry {
 export type Prof = 0 | 1 | 2; // none, proficient, expertise
 export interface Attack { name: string; ability: Ab | 'finesse' | 'spell'; prof: boolean; magic: number; misc: number; damage: string; type: string; addMod: boolean; notes: string }
 export interface Spell { name: string; slug: string; level: number; cls: string; prepared: boolean; notes: string }
-export interface Item { name: string; slug: string; kind: 'armor' | 'shield' | 'weapon' | 'gear' | 'magic'; qty: number; weight: number; equipped: boolean; ac: string; acBonus: number; attuned: boolean; notes: string }
+/** A carried item. `mods` apply while it is worn or wielded (equipped), and attuned if it needs attunement (`attune`). */
+export interface Item { name: string; slug: string; kind: 'armor' | 'shield' | 'weapon' | 'gear' | 'magic'; qty: number; weight: number; equipped: boolean; ac: string; acBonus: number; attuned: boolean; attune: boolean; mods: EffMod[]; notes: string }
 export interface Feature { name: string; source: string; text: string; uses: string }
 /**
  * What a choice gave the character (a class level, the species, the background, a feat, an Ability Score
@@ -76,7 +77,7 @@ export interface Fx { bonus: number; set: number; adv: boolean; dis: boolean; fr
 export interface Sheet {
   v: 1;
   ruleset: '2014' | '2024';
-  header: { name: string; player: string; alignment: string; xp: number; size: string; age: string; appearance: string; campaign: string };
+  header: { name: string; player: string; alignment: string; xp: number; size: string; age: string; appearance: string; campaign: string; portrait: string; portraitUrl: string };
   species: { slug: string; name: string };
   background: { slug: string; name: string };
   classes: ClassEntry[];
@@ -110,6 +111,10 @@ const n = (v: unknown, d = 0) => {
   return Number.isFinite(x) ? x : d;
 };
 const s = (v: unknown) => (v == null ? '' : String(v));
+const normMods = (v: unknown): EffMod[] =>
+  (Array.isArray(v) ? v : []).filter((m: any) => m && typeof m === 'object').map((m: any) => ({
+    target: s(m.target) || 'ac', kind: (['bonus', 'set', 'adv', 'dis'].includes(m.kind) ? m.kind : 'bonus') as EffKind, value: n(m.value),
+  }));
 const nn = (v: unknown) => (v === null || v === undefined || v === '' ? null : Number.isFinite(Number(v)) ? Number(v) : null);
 
 export function newSheet(ruleset: '2014' | '2024' = '2024'): Sheet {
@@ -143,6 +148,7 @@ export function normalize(raw: any): Sheet {
     header: {
       name: s(h.name), player: s(h.player), alignment: s(h.alignment), xp: n(h.xp), size: s(h.size) || 'Medium',
       age: s(h.age), appearance: s(h.appearance), campaign: s(h.campaign),
+      portrait: /^data:image\/(jpeg|png|webp|gif);base64,/i.test(s(h.portrait)) ? s(h.portrait) : '', portraitUrl: s(h.portraitUrl),
     },
     species: { slug: s(r.species?.slug), name: s(r.species?.name) },
     background: { slug: s(r.background?.slug), name: s(r.background?.name) },
@@ -175,17 +181,14 @@ export function normalize(raw: any): Sheet {
     pactUsed: Math.max(0, n(r.pactUsed)),
     features: arr(r.features).map((x: any) => ({ name: s(x?.name), source: s(x?.source), text: s(x?.text), uses: s(x?.uses) })),
     effects: arr(r.effects).filter((e: any) => e && typeof e === 'object').map((e: any) => ({
-      name: s(e.name), on: e.on !== false, note: s(e.note),
-      mods: arr(e.mods).filter((m: any) => m && typeof m === 'object').map((m: any) => ({
-        target: s(m.target) || 'ac', kind: (['bonus', 'set', 'adv', 'dis'].includes(m.kind) ? m.kind : 'bonus') as EffKind, value: n(m.value),
-      })),
+      name: s(e.name), on: e.on !== false, note: s(e.note), mods: normMods(e.mods),
     })),
     grants: arr(r.grants).filter((g: any) => g && typeof g === 'object' && g.src).map(normGrant),
     resUsed: Object.fromEntries(Object.entries(r.resUsed && typeof r.resUsed === 'object' ? r.resUsed : {}).map(([k, v]) => [k, Math.max(0, n(v))])),
     profs: { armor: s(r.profs?.armor), weapons: s(r.profs?.weapons), tools: s(r.profs?.tools), languages: s(r.profs?.languages) },
     inventory: arr(r.inventory).map((x: any) => ({
       name: s(x?.name), slug: s(x?.slug), kind: ['armor', 'shield', 'weapon', 'gear', 'magic'].includes(x?.kind) ? x.kind : 'gear',
-      qty: n(x?.qty, 1), weight: n(x?.weight), equipped: !!x?.equipped, ac: s(x?.ac), acBonus: n(x?.acBonus), attuned: !!x?.attuned, notes: s(x?.notes),
+      qty: n(x?.qty, 1), weight: n(x?.weight), equipped: !!x?.equipped, ac: s(x?.ac), acBonus: n(x?.acBonus), attuned: !!x?.attuned, attune: !!x?.attune, mods: normMods(x?.mods), notes: s(x?.notes),
     })),
     money: { cp: n(r.money?.cp), sp: n(r.money?.sp), ep: n(r.money?.ep), gp: n(r.money?.gp), pp: n(r.money?.pp) },
     story: {
@@ -328,7 +331,10 @@ export interface Derived {
 /** Fold the switched-on effects into one record per target ("str", "save:dex", "skill:stealth", "ac"…). */
 export function effectsOf(sh: Sheet): Record<string, Fx> {
   const out: Record<string, Fx> = {};
-  for (const e of sh.effects) {
+  const fromItems: Effect[] = sh.inventory
+    .filter((i) => i.mods.length && i.equipped && (!i.attune || i.attuned))
+    .map((i) => ({ name: i.name || 'Item', on: true, mods: i.mods, note: '' }));
+  for (const e of [...sh.effects, ...fromItems]) {
     if (!e.on) continue;
     for (const m of e.mods) {
       const f = (out[m.target] ??= { bonus: 0, set: 0, adv: false, dis: false, from: [] });
@@ -508,7 +514,7 @@ export const abOfName = (name: string): Ab | null => {
 /** A weapon or armour entry from the Codex -> an inventory item (and, for a weapon, an attack). */
 export function itemFromCodex(e: { slug: string; name: string; category?: string; subcategory?: string | null; weight?: number | null; armor_class?: string | null; damage?: string | null; properties?: string | null }): { item: Item; attack: Attack | null } {
   const kind: Item['kind'] = e.category === 'armor' ? 'armor' : e.category === 'shield' ? 'shield' : e.category === 'weapon' ? 'weapon' : 'gear';
-  const item: Item = { name: e.name, slug: e.slug, kind, qty: 1, weight: Number(e.weight ?? 0) || 0, equipped: kind !== 'gear', ac: e.armor_class ?? '', acBonus: 0, attuned: false, notes: '' };
+  const item: Item = { name: e.name, slug: e.slug, kind, qty: 1, weight: Number(e.weight ?? 0) || 0, equipped: kind !== 'gear', ac: e.armor_class ?? '', acBonus: 0, attuned: false, attune: false, mods: [], notes: '' };
   if (kind !== 'weapon') return { item, attack: null };
   const props = e.properties ?? '';
   const ranged = /ranged/i.test(e.subcategory ?? '');
@@ -959,4 +965,58 @@ const ord = (n: number) => `${n}${n === 1 ? 'st' : n === 2 ? 'nd' : n === 3 ? 'r
 /** A rest resets the resources it covers (a long rest covers all of them). */
 export function restResources(sh: Sheet, res: Resource[], kind: 'short' | 'long'): void {
   for (const r of res) if (kind === 'long' || r.rest === 'short') delete sh.resUsed[r.key];
+}
+
+// ============================================================================ magic items
+const GIANT: Record<string, number> = { hill: 21, stone: 23, frost: 23, fire: 25, cloud: 27, storm: 29 };
+/**
+ * A magic item from the Codex -> an inventory item with the effects the sheet can count (bonuses to AC, saves,
+ * spell attacks; set ability scores; advantage on skills). What it cannot count stays in the notes.
+ */
+export function magicItemFromCodex(x: { slug: string; name: string; type?: string | null; rarity?: string | null; attunement?: string | null }): { item: Item; attack: Attack | null } {
+  const name = x.name;
+  const type = (x.type ?? '').toLowerCase();
+  const plus = Number(/\+(\d)/.exec(name)?.[1] ?? 0);
+  const mods: EffMod[] = [];
+  const add = (target: string, kind: EffKind, value = 0) => mods.push({ target, kind, value });
+  let kind: Item['kind'] = 'magic';
+  let acBonus = 0;
+  let attack: Attack | null = null;
+  const n = name.toLowerCase();
+  if (/^armor\b|armor,|plate|mail|leather|breastplate/.test(n) && type.startsWith('armor') && plus) (kind = 'armor'), (acBonus = plus);
+  else if (/shield/.test(n) && plus) (kind = 'shield'), (acBonus = plus);
+  else if (type.startsWith('weapon') && plus) {
+    kind = 'weapon';
+    attack = { name, ability: 'str', prof: true, magic: plus, misc: 0, damage: '', type: '', addMod: true, notes: 'Set the damage dice and the ability (Finesse: Str or Dex).' };
+  } else if (/ammunition/.test(n) && plus) add('damage', 'bonus', 0);
+  if (/^(ring|cloak) of protection/.test(n)) add('ac', 'bonus', 1), add('save:all', 'bonus', 1);
+  if (/^bracers of defense/.test(n)) add('ac', 'bonus', 2);
+  if (/^stone of good luck|^luckstone/.test(n)) add('skill:all', 'bonus', 1), add('save:all', 'bonus', 1);
+  if (/^gauntlets of ogre power/.test(n)) add('str', 'set', 19);
+  if (/^headband of intellect/.test(n)) add('int', 'set', 19);
+  if (/^amulet of health/.test(n)) add('con', 'set', 19);
+  const giant = /^belt of (\w+) giant strength/.exec(n);
+  if (giant && GIANT[giant[1]]) add('str', 'set', GIANT[giant[1]]);
+  const ioun = /^ioun stone.*\((\w+)\)/.exec(n);
+  if (ioun) {
+    const ab: Record<string, string> = { strength: 'str', agility: 'dex', fortitude: 'con', insight: 'wis', intellect: 'int', leadership: 'cha' };
+    if (ab[ioun[1]]) add(ab[ioun[1]], 'bonus', 2);
+    if (ioun[1] === 'protection') add('ac', 'bonus', 1);
+    if (ioun[1] === 'mastery') add('save:all', 'bonus', 1), add('skill:all', 'bonus', 1);
+  }
+  if (/^(cloak|boots) of elvenkind/.test(n)) add('skill:stealth', 'adv');
+  if (/^eyes of the eagle/.test(n)) add('skill:perception', 'adv');
+  if (/^gloves of thievery/.test(n)) add('skill:sleight', 'bonus', 5);
+  if (/^boots of striding and springing/.test(n)) add('speed', 'set', 30);
+  if (/^robe of the archmagi/.test(n)) add('spelldc', 'bonus', 2), add('spellatk', 'bonus', 2);
+  if (plus && /wand of the war mage|rod of the pact keeper|amulet of the devout|arcane grimoire|moon sickle|all-purpose tool|bloodwell vial|rhythm-maker|staff of the woodlands/.test(n)) {
+    add('spellatk', 'bonus', plus);
+    if (!/wand of the war mage/.test(n)) add('spelldc', 'bonus', plus);
+  }
+  const attune = !!x.attunement;
+  const item: Item = {
+    name, slug: x.slug, kind, qty: 1, weight: 0, equipped: true, ac: '', acBonus, attuned: false, attune, mods,
+    notes: [x.rarity, attune && `requires attunement${x.attunement && x.attunement !== 'requires attunement' ? ` ${x.attunement}` : ''}`].filter(Boolean).join(', '),
+  };
+  return { item, attack };
 }
