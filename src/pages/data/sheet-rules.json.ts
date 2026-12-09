@@ -6,7 +6,7 @@ import { loadFull } from '../../lib/data';
 
 const plain = (html: string | null | undefined, cap = 700) => {
   const t = String(html ?? '')
-    .replace(/<\/(p|li|h\d)>/g, '\n')
+    .replace(/<\/(p|li|h\d)>|<br\s*\/?>/g, '\n')
     .replace(/<[^>]+>/g, '')
     .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'")
     .replace(/\n{2,}/g, '\n')
@@ -39,7 +39,8 @@ export const GET: APIRoute = () => {
     .filter((e: any) => ['weapon', 'armor', 'shield', 'gear', 'tool'].includes(e.category))
     .map((e: any) => ({ slug: e.slug, name: e.name, rs: e.rs, category: e.category, subcategory: e.subcategory, weight: e.weight, cost: e.cost, armor_class: e.armor_class, damage: e.damage, properties: e.properties }));
   const magic = loadFull('magic_item').map((m: any) => ({ slug: m.slug, name: m.name, rs: m.rs, rarity: m.rarity, attunement: m.attunement, type: m.item_type }));
-  return new Response(JSON.stringify({ classes, subclasses, species, backgrounds, feats: featList, spells, equipment, magic }), {
+  const options = loadFull('class_option').map((o: any) => ({ slug: o.slug, name: o.name, rs: o.rs, type: o.type, cls: o.cls?.name ?? '', prerequisite: o.prerequisite, source: o.source, t: plain(o.html, 900) }));
+  return new Response(JSON.stringify({ classes, subclasses, species, backgrounds, feats: featList, spells, equipment, magic, options }), {
     headers: { 'Content-Type': 'application/json' },
   });
 };

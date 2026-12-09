@@ -18,7 +18,7 @@ import { gi } from '../lib/gameicons';
 import { api, ask, esc, getPin, setPin, when, ApiError, type Loaded } from './api';
 
 interface Rules {
-  classes: (RClass & any)[]; subclasses: (RSub & any)[]; species: any[]; backgrounds: any[]; feats: any[]; spells: any[]; equipment: any[]; magic: any[];
+  classes: (RClass & any)[]; subclasses: (RSub & any)[]; species: any[]; backgrounds: any[]; feats: any[]; spells: any[]; equipment: any[]; magic: any[]; options: any[];
 }
 let rulesP: Promise<Rules> | null = null;
 const rules = () => (rulesP ??= fetch('/data/sheet-rules.json', { credentials: 'same-origin' }).then((r) => {
@@ -27,7 +27,7 @@ const rules = () => (rulesP ??= fetch('/data/sheet-rules.json', { credentials: '
 }));
 
 const INIT = new WeakSet<HTMLElement>();
-const ROUTE: Record<string, string> = { class: 'classes', subclass: 'subclasses', species: 'species', background: 'backgrounds', feat: 'feats', spell: 'spells', equipment: 'equipment', magic: 'magic-items' };
+const ROUTE: Record<string, string> = { class: 'classes', subclass: 'subclasses', species: 'species', background: 'backgrounds', feat: 'feats', spell: 'spells', equipment: 'equipment', magic: 'magic-items', option: 'class-options' };
 const link = (kind: string, slug: string, text: string) => (slug ? `<a href="/${ROUTE[kind]}/${esc(slug)}/" target="_blank" rel="noopener">${esc(text)}</a>` : esc(text));
 const base = (slug: string) => slug.replace(/-2024$/, '');
 const ord = (l: number) => (l === 0 ? 'Cantrip' : `${l}${l === 1 ? 'st' : l === 2 ? 'nd' : l === 3 ? 'rd' : 'th'}`);
@@ -84,7 +84,7 @@ export function initSheet5e() {
   const lab = (caption: string, inner: string, cls = '') => `<label class="cs-hf ${cls}">${inner}<span>${esc(caption)}</span></label>`;
   // Which tabs show a section (sheet-hero.css hides the rest; "Everything" shows all).
   const TAB_OF: Record<string, string> = {
-    Classes: 'build', 'Abilities & skills': 'abilities', Combat: 'combat', Effects: 'effects combat', Attacks: 'combat', Spellcasting: 'spells',
+    Classes: 'build', 'Abilities & skills': 'abilities', Combat: 'combat', Effects: 'effects combat', Attacks: 'combat', Spellcasting: 'spells', 'Spells/Talents': 'spells',
     'Features & traits': 'features', Equipment: 'gear', 'Story & notes': 'story', Identity: 'build story',
   };
   const sec = (n: string, title: string, body: string, tools = '') =>
@@ -117,7 +117,7 @@ export function initSheet5e() {
 <li>On the <b>Abilities &amp; skills</b> tab, type your six scores in the <b>Base</b> column.</li>
 <li>Back here: <b>Choose</b> a species, then a background.</li>
 <li>In <b>Classes</b>: <b>+ Class from the Codex</b>, then <b>+1</b> for each further level.</li>
-<li><b>Gear</b> tab: <b>+ Add items</b>. Casters: <b>Spells</b> tab. Then switch to <b>Play</b> (top right) and tap any number to roll.</li></ol>
+<li><b>Gear</b> tab: <b>+ Add items</b>. Casters: <b>Spells/Talents</b> tab. Then switch to <b>Play</b> (top right) and tap any number to roll.</li></ol>
 <p><button type="button" class="cmp-btn cs-primary" data-act="guide">Make my character step by step →</button></p><small>Everything saves by itself. Each step can be skipped.</small></div>`}<div class="cs-head">
     <div style="--w:4;--wn:6" class="cs-hf">${inp('header.name')}<span>Character name</span></div>
     <div style="--w:2;--wn:3" class="cs-hf">${inp('header.player')}<span>Player</span></div>
@@ -316,13 +316,24 @@ export function initSheet5e() {
           .join('')}</tbody></table>`,
       )
       .join('');
+    const tal = sh.talents
+      .map(
+        (f, i) => `<div class="s5-feat">
+  <div class="s5-feat-h">${f.slug ? `<span class="s5-fname">${link('option', f.slug, f.name)}</span>` : inp(`talents.${i}.name`, 'text', 'class="s5-fname" aria-label="Talent" placeholder="Talent"')}${inp(`talents.${i}.source`, 'text', 'placeholder="Kind (mutagen, psionic…)" aria-label="Kind"')}${inp(`talents.${i}.uses`, 'text', 'placeholder="Uses" aria-label="Uses"')}${del('talents', i)}</div>
+  ${area(`talents.${i}.text`, 2)}
+</div>`,
+      )
+      .join('');
     return sec(
       '06',
-      'Spellcasting',
+      'Spells/Talents',
       `<div data-dyn="casting"></div><div data-dyn="slots"></div><div data-dyn="limits"></div>
 ${lists || '<p class="s5-empty">No spells yet.</p>'}
 <div class="cs-adds"><button type="button" class="cmp-btn cs-primary" data-pick="spell">+ Spell from the Codex</button><button type="button" class="cmp-btn" data-add="spells">+ Custom spell</button></div>
-<p class="cs-hint">The tick marks a prepared spell.</p>`,
+<p class="cs-hint">The tick marks a prepared spell.</p>
+<h3 class="s5-lv">Talents</h3>
+${tal || '<p class="s5-empty">No talents yet. Talents are special abilities that are not spells: mutagens, blood curses, invocations, psionics and other odd powers.</p>'}
+<div class="cs-adds"><button type="button" class="cmp-btn cs-primary" data-pick="option">+ Talent from the Codex</button><button type="button" class="cmp-btn" data-add="talents">+ Custom talent</button></div>`,
     );
   };
 
@@ -787,7 +798,7 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
     const t = e.target as HTMLElement;
     const delBtn = t.closest<HTMLElement>('[data-del]');
     if (delBtn) {
-      const list = delBtn.dataset.del as 'classes' | 'attacks' | 'spells' | 'features' | 'inventory' | 'effects';
+      const list = delBtn.dataset.del as 'classes' | 'attacks' | 'spells' | 'features' | 'inventory' | 'effects' | 'talents';
       (sh[list] as unknown[]).splice(Number(delBtn.dataset.i), 1);
       return changed(true);
     }
@@ -798,6 +809,7 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
         attacks: { name: '' },
         spells: { name: '', level: 0 },
         features: { name: '' },
+        talents: { name: '' },
         inventory: { name: '' },
         effects: { name: '', until: 'long', mods: [{ target: 'ac', kind: 'bonus', value: 1 }] },
       };
@@ -1260,6 +1272,7 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
     }
     if (kind === 'weapon') (items = R.equipment.filter((e) => e.category === 'weapon')), (title = 'Add a weapon'), (sub = (x) => [x.damage, x.properties].filter(Boolean).join(' · '));
     if (kind === 'equipment') (items = R.equipment), (title = 'Add equipment'), (sub = (x) => [x.subcategory || x.category, x.armor_class && `AC ${x.armor_class}`, x.damage, x.cost].filter(Boolean).join(' · '));
+    if (kind === 'option') (items = R.options ?? []), (title = 'Add a talent'), (sub = (x) => [x.type, x.cls, x.prerequisite, x.source].filter(Boolean).join(' · '));
     if (kind === 'magic') (items = R.magic), (title = 'Add a magic item'), (sub = (x) => [x.type, x.rarity, x.attunement && 'attunement'].filter(Boolean).join(' · '));
 
     const wrap = document.createElement('div');
@@ -1300,12 +1313,12 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
     u.searchParams.delete('add');
     window.history.replaceState(null, '', u.toString());
     const [kind, slug] = [q.slice(0, q.indexOf(':')), q.slice(q.indexOf(':') + 1)];
-    const list: Record<string, any[]> = { class: R.classes, species: R.species, background: R.backgrounds, feat: R.feats, spell: R.spells, equipment: R.equipment, magic: R.magic };
+    const list: Record<string, any[]> = { class: R.classes, species: R.species, background: R.backgrounds, feat: R.feats, spell: R.spells, equipment: R.equipment, magic: R.magic, option: R.options ?? [] };
     const x = list[kind]?.find((y) => y.slug === slug);
     if (!x) return status(`Could not find ${slug} to add`, true);
     if (readonly) return status(`Unlock the sheet (PIN) to add ${x.name}`, true);
     if (x.rs && x.rs !== sh.ruleset) status(`Note: ${x.name} is from the ${x.rs} rules; this sheet uses ${sh.ruleset}.`);
-    setTab(kind === 'spell' ? 'spells' : kind === 'equipment' || kind === 'magic' ? 'gear' : kind === 'feat' ? 'features' : 'build');
+    setTab(kind === 'spell' || kind === 'option' ? 'spells' : kind === 'equipment' || kind === 'magic' ? 'gear' : kind === 'feat' ? 'features' : 'build');
     applyPick(kind, x, R);
   }
 
@@ -1320,6 +1333,12 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
     if (kind === 'species') return chooseSpecies(x, R);
     if (kind === 'background') return chooseBackground(x, R);
     if (kind === 'feat') return chooseFeat(x);
+    if (kind === 'option') {
+      const kindName = String(x.type ?? '').replace(/[-_]/g, ' ').replace(/^./, (c: string) => c.toUpperCase());
+      sh.talents.push({ name: x.name, slug: x.slug, source: [kindName, x.cls].filter(Boolean).join(' · '), text: x.t ?? '', uses: '' });
+      changed(true);
+      return status(`Added ${x.name}`);
+    }
     if (kind === 'spell') {
       const cls = sh.classes.find((c) => x.classes.some((s: string) => base(s) === base(c.slug || c.name.toLowerCase())));
       sh.spells.push({ name: x.name, slug: x.slug, level: x.level ?? 0, cls: cls?.name ?? '', prepared: false, notes: '' });

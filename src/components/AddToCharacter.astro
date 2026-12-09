@@ -6,7 +6,7 @@ interface Props {
   rec: any;
 }
 const { rec } = Astro.props;
-const KINDS: Record<string, string> = { class: 'class', species: 'species', background: 'background', feat: 'feat', spell: 'spell', equipment: 'equipment', magic_item: 'magic' };
+const KINDS: Record<string, string> = { class: 'class', species: 'species', background: 'background', feat: 'feat', spell: 'spell', equipment: 'equipment', magic_item: 'magic', class_option: 'option' };
 const kind = KINDS[String(rec.kind ?? '')];
 const payload = kind ? JSON.stringify({ k: kind, s: rec.slug, n: rec.name, rs: rec.rs ?? '' }) : '';
 ---

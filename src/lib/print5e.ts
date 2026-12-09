@@ -247,7 +247,11 @@ ${foot()}</section>`;
 
   // ------------------------------------------------------------------------------------ page 3: spells
   const casts = d.casting.length > 0 || d.pact || sh.spells.length > 0;
+  const talents = (sh.talents ?? []).length
+    ? `<section class="blk ft-w"><h2>${ic('features')}Talents</h2><div class="ft-cols">${sh.talents.map((t) => `<div class="ft"><h4>${esc(t.name)}${t.source || t.uses ? ` <small>${esc([t.source, t.uses].filter(Boolean).join(' · '))}</small>` : ''}</h4>${t.text ? `<p>${esc(t.text)}</p>` : ''}</div>`).join('')}</div></section>`
+    : '';
   let page3 = '';
+  if (o.spells && !casts && talents) page3 = `<section class="pg pg-3">${talents}${foot()}</section>`;
   if (o.spells && casts) {
     const head = d.casting.map((c) => `<div class="sc"><div class="sc-c">${esc(c.cls)}</div><div class="sc-n"><small>Ability</small><b>${abShort(c.ability)}</b></div><div class="sc-n"><small>Save DC</small><span class="box is-xl">${c.dc}</span></div><div class="sc-n"><small>Attack</small>${roll(c.attack, null, 'is-xl')}</div></div>`).join('');
     const levels = Array.from({ length: 10 }, (_, l) => l).filter((l) => l === 0 || d.slots[l - 1] > 0 || sh.spells.some((s) => s.level === l) || (d.pact && d.pact.level === l));
@@ -267,7 +271,7 @@ ${foot()}</section>`;
     page3 = `<section class="pg pg-3"><section class="blk sp"><h2>${ic('spells')}Spellcasting${d.multiclassSlots ? ` <small>multiclass caster level ${d.casterLevel}</small>` : ''}</h2>
 <div class="sc-w">${head}${d.pact ? `<div class="sc"><div class="sc-c">Pact Magic</div><div class="sc-n"><small>Slots</small><b>${d.pact.slots}</b></div><div class="sc-n"><small>Slot level</small><b>${ord(d.pact.level)}</b></div><div class="sc-n"><small>Back on</small><b>short rest</b></div></div>` : ''}</div>
 <p class="legend"><i class="cb on"></i> prepared <em class="fl is-c">C</em> concentration <em class="fl is-r">R</em> ritual · tick a slot pip when you spend it</p>
-<div class="sl-cols">${lv}</div></section>${foot()}</section>`;
+<div class="sl-cols">${lv}</div></section>${talents}${foot()}</section>`;
   }
 
   // ------------------------------------------------------------------------------------ page 4: story

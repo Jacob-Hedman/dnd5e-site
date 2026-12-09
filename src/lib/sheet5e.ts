@@ -44,6 +44,7 @@ export interface Spell { name: string; slug: string; level: number; cls: string;
 /** A carried item. `mods` apply while it is worn or wielded (equipped), and attuned if it needs attunement (`attune`). */
 export interface Item { name: string; slug: string; kind: 'armor' | 'shield' | 'weapon' | 'gear' | 'magic'; qty: number; weight: number; equipped: boolean; ac: string; acBonus: number; attuned: boolean; attune: boolean; mods: EffMod[]; notes: string }
 export interface Feature { name: string; source: string; text: string; uses: string }
+export interface Talent extends Feature { slug: string }
 /**
  * What a choice gave the character (a class level, the species, the background, a feat, an Ability Score
  * Improvement). Kept apart from the hand-set fields so a level can be taken back exactly; `src` names the
@@ -97,6 +98,8 @@ export interface Sheet {
   slotsUsed: number[];
   pactUsed: number;
   features: Feature[];
+  /** Talents: non-spell special abilities (mutagens, blood curses, invocations, psionics…), like spells but "other". */
+  talents: Talent[];
   grants: Grant[];
   effects: Effect[];
   /** Class resources spent (rages, ki, channel divinity…), by resource key. */
@@ -181,6 +184,7 @@ export function normalize(raw: any): Sheet {
     slotsUsed: Array.from({ length: 9 }, (_, i) => Math.max(0, n(r.slotsUsed?.[i]))),
     pactUsed: Math.max(0, n(r.pactUsed)),
     features: arr(r.features).map((x: any) => ({ name: s(x?.name), source: s(x?.source), text: s(x?.text), uses: s(x?.uses) })),
+    talents: arr(r.talents).map((x: any) => ({ name: s(x?.name), slug: s(x?.slug), source: s(x?.source), text: s(x?.text), uses: s(x?.uses) })),
     effects: arr(r.effects).filter((e: any) => e && typeof e === 'object').map((e: any) => ({
       name: s(e.name), on: e.on !== false, note: s(e.note), mods: normMods(e.mods), until: e.until === 'short' || e.until === 'long' ? e.until : '',
     })),
