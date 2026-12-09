@@ -974,7 +974,35 @@ const GIANT: Record<string, number> = { hill: 21, stone: 23, frost: 23, fire: 25
  * A magic item from the Codex -> an inventory item with the effects the sheet can count (bonuses to AC, saves,
  * spell attacks; set ability scores; advantage on skills). What it cannot count stays in the notes.
  */
-export function magicItemFromCodex(x: { slug: string; name: string; type?: string | null; rarity?: string | null; attunement?: string | null }): { item: Item; attack: Attack | null } {
+type EquipRow = Parameters<typeof itemFromCodex>[0] & { rs?: string };
+const PREFER = ['longsword', 'longbow', 'light crossbow', 'plate', 'shield'];
+/** "Crossbow, heavy" -> "heavy crossbow". */
+const plainName = (n: string) => { const p = n.toLowerCase().split(/,\s*/); return p.length === 2 ? `${p[1]} ${p[0]}` : n.toLowerCase(); };
+/**
+ * The mundane item a magic weapon or armour is made from: "Weapon (longsword)" -> Longsword; "Weapon (any crossbow)"
+ * -> a crossbow named in the item's name, else the most common one. Null when the type names no base.
+ */
+export function magicBase(x: { name: string; type?: string | null; rs?: string }, equipment: EquipRow[]): EquipRow | null {
+  const type = (x.type ?? '').toLowerCase();
+  const cat = type.startsWith('weapon') ? 'weapon' : type.startsWith('armor') ? (/shield/.test(type) || /shield/i.test(x.name) ? 'shield' : 'armor') : '';
+  if (!cat) return null;
+  let pool = equipment.filter((e) => e.category === cat && (!x.rs || !e.rs || e.rs === x.rs));
+  if (!pool.length) pool = equipment.filter((e) => e.category === cat);
+  if (cat === 'shield') return pool[0] ?? null;
+  const name = x.name.toLowerCase();
+  const inner = (/\(([^)]+)\)/.exec(type)?.[1] ?? '').trim();
+  const exact = pool.find((e) => plainName(e.name) === inner || plainName(e.name) === inner.replace(/s$/, ''));
+  if (exact) return exact;
+  const named = pool.filter((e) => name.includes(plainName(e.name))).sort((a, b) => b.name.length - a.name.length)[0];
+  if (named) return named;
+  const word = /^any (\w+)/.exec(inner)?.[1]?.replace(/s$/, '');
+  const hint = word && !/^(one|ammunition|light|medium|heavy)$/.test(word) ? word : ['sword', 'axe', 'bow', 'crossbow', 'hammer', 'mace', 'spear', 'dagger', 'whip'].filter((w) => name.includes(w)).pop();
+  if (!hint) return null;
+  const fits = pool.filter((e) => plainName(e.name).includes(hint));
+  return fits.find((e) => PREFER.includes(plainName(e.name))) ?? fits.sort((a, b) => /simple/i.test(b.subcategory ?? '') as any - (/simple/i.test(a.subcategory ?? '') as any))[0] ?? null;
+}
+
+export function magicItemFromCodex(x: { slug: string; name: string; type?: string | null; rarity?: string | null; attunement?: string | null; rs?: string }, equipment: EquipRow[] = []): { item: Item; attack: Attack | null } {
   const name = x.name;
   const type = (x.type ?? '').toLowerCase();
   const plus = Number(/\+(\d)/.exec(name)?.[1] ?? 0);
@@ -984,11 +1012,17 @@ export function magicItemFromCodex(x: { slug: string; name: string; type?: strin
   let acBonus = 0;
   let attack: Attack | null = null;
   const n = name.toLowerCase();
-  if (/^armor\b|armor,|plate|mail|leather|breastplate/.test(n) && type.startsWith('armor') && plus) (kind = 'armor'), (acBonus = plus);
+  const baseRow = magicBase(x, equipment);
+  let baseAc = '';
+  if (baseRow && baseRow.category !== 'weapon') (kind = baseRow.category as Item['kind']), (acBonus = plus), (baseAc = baseRow.armor_class ?? '');
+  else if (/^armor\b|armor,|plate|mail|leather|breastplate/.test(n) && type.startsWith('armor') && plus) (kind = 'armor'), (acBonus = plus);
   else if (/shield/.test(n) && plus) (kind = 'shield'), (acBonus = plus);
-  else if (type.startsWith('weapon') && plus) {
+  else if (type.startsWith('weapon') && !/ammunition/.test(type) && !/ammunition|arrow\b/.test(n)) {
     kind = 'weapon';
-    attack = { name, ability: 'str', prof: true, magic: plus, misc: 0, damage: '', type: '', addMod: true, notes: 'Set the damage dice and the ability (Finesse: Str or Dex).' };
+    const b = baseRow ? itemFromCodex(baseRow).attack : null;
+    attack = b
+      ? { ...b, name, magic: plus, notes: [`Base weapon: ${baseRow!.name}`, b.notes].filter(Boolean).join('. ') }
+      : { name, ability: 'str', prof: true, magic: plus, misc: 0, damage: '', type: '', addMod: true, notes: 'Set the damage dice and the ability (Finesse: Str or Dex).' };
   } else if (/ammunition/.test(n) && plus) add('damage', 'bonus', 0);
   if (/^(ring|cloak) of protection/.test(n)) add('ac', 'bonus', 1), add('save:all', 'bonus', 1);
   if (/^bracers of defense/.test(n)) add('ac', 'bonus', 2);
@@ -1016,7 +1050,7 @@ export function magicItemFromCodex(x: { slug: string; name: string; type?: strin
   }
   const attune = !!x.attunement;
   const item: Item = {
-    name, slug: x.slug, kind, qty: 1, weight: 0, equipped: true, ac: '', acBonus, attuned: false, attune, mods,
+    name, slug: x.slug, kind, qty: 1, weight: Number(baseRow?.weight ?? 0) || 0, equipped: true, ac: baseAc, acBonus, attuned: false, attune, mods,
     notes: [x.rarity, attune && `requires attunement${x.attunement && x.attunement !== 'requires attunement' ? ` ${x.attunement}` : ''}`].filter(Boolean).join(', '),
   };
   return { item, attack };

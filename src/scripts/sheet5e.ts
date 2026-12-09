@@ -396,7 +396,7 @@ ${drawGrantedProfs()}`,
   <td class="s5-itemc">${it.slug ? `<span class="s5-iname">${link(it.kind === 'magic' ? 'magic' : 'equipment', it.slug, it.name)}</span>` : inp(`inventory.${i}.name`, 'text', 'placeholder="Item name" aria-label="Item"')}
     ${it.mods.length ? `<span class="s5-ifx${active ? '' : ' is-off'}" title="${active ? 'Applies now' : it.attune && !it.attuned ? 'Applies once attuned and worn' : 'Applies while worn'}">${esc(fxText(it.mods))}</span>` : ''}
     ${it.kind === 'armor' || it.kind === 'shield' ? `<span class="s5-iac">AC ${esc(it.ac || (it.kind === 'shield' ? '+2' : '—'))}${it.acBonus ? ` ${signed(it.acBonus)}` : ''}</span>` : ''}
-    <div class="s5-edit s5-imods">${mods}<div class="s5-fx-f">${it.kind === 'armor' || it.kind === 'shield' ? lab('Base AC', inp(`inventory.${i}.ac`, 'text', 'placeholder="14 + Dex (max 2)"')) + lab('Magic +AC', inp(`inventory.${i}.acBonus`, 'num', 'class="cs-num"')) : ''}<button type="button" class="cmp-btn" data-addimod="${i}">+ Effect</button><label class="cs-check">${chk(`inventory.${i}.attune`)}<span>Needs attunement</span></label>${sel(`inventory.${i}.kind`, [['gear', 'Gear'], ['weapon', 'Weapon'], ['armor', 'Armor'], ['shield', 'Shield'], ['magic', 'Magic item']])}</div></div>
+    <div class="s5-edit s5-imods">${mods}<div class="s5-fx-f">${it.kind === 'armor' || it.kind === 'shield' ? lab('Base AC', inp(`inventory.${i}.ac`, 'text', 'placeholder="14 + Dex (max 2)"')) + lab('Magic +AC', inp(`inventory.${i}.acBonus`, 'num', 'class="cs-num"')) : ''}<button type="button" class="cmp-btn" data-addimod="${i}">+ Effect</button>${it.kind === 'weapon' || it.kind === 'magic' ? `<button type="button" class="cmp-btn" data-mkatk="${i}">${sh.attacks.some((a) => a.name === it.name) ? '+ Another attack' : '+ Use as attack'}</button>` : ''}<label class="cs-check">${chk(`inventory.${i}.attune`)}<span>Needs attunement</span></label>${sel(`inventory.${i}.kind`, [['gear', 'Gear'], ['weapon', 'Weapon'], ['armor', 'Armor'], ['shield', 'Shield'], ['magic', 'Magic item']])}</div></div>
     ${it.notes ? `<small class="s5-inote">${esc(it.notes)}</small>` : ''}<div class="s5-edit">${inp(`inventory.${i}.notes`, 'text', 'placeholder="Notes" aria-label="Notes"')}</div></td>
   <td class="s5-c">${it.attune ? `<label class="s5-use">${chk(`inventory.${i}.attuned`, 'aria-label="Attuned"')}<span>Attuned</span></label>` : ''}</td>
   <td>${inp(`inventory.${i}.qty`, 'num', 'class="cs-num" aria-label="Quantity"')}</td>
@@ -859,6 +859,8 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
     if (down != null) return levelDown(Number(down));
     const ung = t.closest<HTMLElement>('[data-ungrant]')?.dataset.ungrant;
     if (ung) return ungrant(ung);
+    const mk = t.closest<HTMLElement>('[data-mkatk]')?.dataset.mkatk;
+    if (mk != null) return makeAttack(Number(mk));
     const pick = t.closest<HTMLElement>('[data-pick]')?.dataset.pick;
     if (pick) return pickFromCodex(pick);
     const q = t.closest<HTMLElement>('[data-hpq-act]')?.dataset.hpqAct;
@@ -1147,6 +1149,22 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
     ['tool', 'Tools', (x) => x.category === 'tool'],
     ['magic', 'Magic items', (x) => x.rarity !== undefined],
   ];
+  /** Adds an attack for a carried item: the base weapon's stats when the Codex knows them, else a blank row to fill in. */
+  async function makeAttack(i: number) {
+    const it = sh.inventory[i];
+    if (!it) return;
+    const R = rulesCache ?? (await rules().catch(() => null));
+    const eq = R?.equipment ?? [];
+    const plain = eq.find((e: any) => e.slug === it.slug && e.category === 'weapon');
+    const mg = R?.magic?.find((m: any) => m.slug === it.slug);
+    let atk = plain ? itemFromCodex(plain).attack : mg ? magicItemFromCodex(mg, eq).attack : null;
+    atk ??= { name: it.name, ability: 'str', prof: true, magic: Number(/\+(\d)/.exec(it.name)?.[1] ?? 0), misc: 0, damage: '', type: '', addMod: true, notes: 'Set the damage dice, damage type and ability.' };
+    sh.attacks.push({ ...atk, name: it.name });
+    if (it.kind === 'magic') it.kind = 'weapon';
+    changed(true);
+    toast(`Added an attack for ${esc(it.name)}${atk.damage ? '' : ': set its damage under Attacks'}.`);
+  }
+
   async function addItems() {
     const R = await getRules();
     if (!R) return;
@@ -1190,7 +1208,7 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
       const x = all.find((y) => y.slug === b.dataset.slug && (y.rarity !== undefined) === !!b.dataset.mg);
       if (!x) return;
       if (x.rarity !== undefined) {
-        const { item, attack } = magicItemFromCodex(x);
+        const { item, attack } = magicItemFromCodex(x, rulesCache?.equipment ?? []);
         sh.inventory.push(item);
         if (attack) sh.attacks.push(attack);
       } else {
@@ -1312,7 +1330,7 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
       if (attack) sh.attacks.push(attack);
     }
     if (kind === 'magic') {
-      const { item, attack } = magicItemFromCodex(x);
+      const { item, attack } = magicItemFromCodex(x, rulesCache?.equipment ?? []);
       sh.inventory.push(item);
       if (attack) sh.attacks.push(attack);
     }

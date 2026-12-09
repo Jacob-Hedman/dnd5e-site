@@ -365,3 +365,28 @@ test('magic items: presets and effects only while worn (and attuned)', () => {
   const w = magicItemFromCodex({ slug: 'w', name: 'Weapon, +2', type: 'Weapon (any)', rarity: 'rare', attunement: null });
   assert.equal(w.attack?.magic, 2);
 });
+
+test('magic weapons and armour take their base item', () => {
+  const eq: any[] = [
+    { slug: 'crossbow-light', name: 'Crossbow, light', rs: '2014', category: 'weapon', subcategory: 'Simple Ranged', weight: 5, damage: '1d8 piercing', properties: 'Ammunition, Loading, Two-Handed' },
+    { slug: 'crossbow-heavy', name: 'Crossbow, heavy', rs: '2014', category: 'weapon', subcategory: 'Martial Ranged', weight: 18, damage: '1d10 piercing', properties: 'Ammunition, Heavy' },
+    { slug: 'longsword', name: 'Longsword', rs: '2014', category: 'weapon', subcategory: 'Martial Melee', weight: 3, damage: '1d8 slashing', properties: 'Versatile (1d10)' },
+    { slug: 'plate', name: 'Plate', rs: '2014', category: 'armor', subcategory: 'Heavy Armor', weight: 65, armor_class: '18' },
+  ];
+  const star = magicItemFromCodex({ slug: 'starshot-crossbow', name: 'Starshot Crossbow', rs: '2014', type: 'Weapon (any crossbow)', rarity: 'rare', attunement: 'requires attunement' }, eq);
+  assert.equal(star.item.kind, 'weapon');
+  assert.equal(star.attack?.damage, '1d8');
+  assert.equal(star.attack?.ability, 'dex');
+  const heavy = magicItemFromCodex({ slug: 'x', name: 'Heavy Crossbow +1', rs: '2014', type: 'Weapon (any crossbow)' }, eq);
+  assert.equal(heavy.attack?.damage, '1d10');
+  assert.equal(heavy.attack?.magic, 1);
+  const ft = magicItemFromCodex({ slug: 'flame-tongue', name: 'Flame Tongue', rs: '2014', type: 'Weapon (any sword)' }, eq);
+  assert.equal(ft.attack?.damage, '1d8');
+  const bare = magicItemFromCodex({ slug: 'y', name: 'Oathbow', rs: '2014', type: 'Weapon' }, []);
+  assert.equal(bare.item.kind, 'weapon');
+  assert.ok(bare.attack);
+  const pl = magicItemFromCodex({ slug: 'z', name: 'Plate Armor +2', rs: '2014', type: 'Armor (plate)' }, eq);
+  assert.equal(pl.item.kind, 'armor');
+  assert.equal(pl.item.ac, '18');
+  assert.equal(pl.item.acBonus, 2);
+});
