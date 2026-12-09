@@ -1,24 +1,24 @@
 {
  "edition": "5e",
- "builtAt": "2026-12-09T11:39:58.003Z",
- "db": "2026-12-09T10:36:18Z",
+ "builtAt": "2026-12-09T13:01:37.964Z",
+ "db": "2026-12-09T13:00:31Z",
  "sections": [
   {
    "kind": "class",
-   "count": 25,
-   "r2014": 13,
+   "count": 26,
+   "r2014": 14,
    "r2024": 12
   },
   {
    "kind": "subclass",
-   "count": 135,
-   "r2014": 123,
+   "count": 139,
+   "r2014": 127,
    "r2024": 12
   },
   {
    "kind": "class_option",
-   "count": 129,
-   "r2014": 129,
+   "count": 167,
+   "r2014": 167,
    "r2024": 0
   },
   {
@@ -81,6 +81,7 @@
   "Adventures with Muk, Extra Life 2019",
   "Baldur's Gate: Descent into Avernus",
   "Bigby Presents: Glory of the Giants",
+  "Blood Hunter (Critical Role)",
   "Candlekeep Mysteries",
   "Curse of Strahd",
   "Curse of Strahd: Optional Backgrounds",
