@@ -1,0 +1,25 @@
+---
+// "+ Character": adds this entry to a character sheet in the library (src/scripts/addchar.ts). The sheet
+// opens with ?add=kind:slug and applies the entry with its own rules (level-up, species and background
+// choices, feat choices, spells, equipment and magic items with their effects), then saves.
+interface Props {
+  rec: any;
+}
+const { rec } = Astro.props;
+const KINDS: Record<string, string> = { class: 'class', species: 'species', background: 'background', feat: 'feat', spell: 'spell', equipment: 'equipment', magic_item: 'magic' };
+const kind = KINDS[String(rec.kind ?? '')];
+const payload = kind ? JSON.stringify({ k: kind, s: rec.slug, n: rec.name, rs: rec.rs ?? '' }) : '';
+---
+
+{
+  kind && (
+    <details class="card-menu add-menu" data-addchar={payload}>
+      <summary class="cmp-btn"><span aria-hidden="true">+</span> Character</summary>
+      <div class="card-list add-list">
+        <div role="menu" data-addchar-list>
+          <p class="add-note">Loading characters…</p>
+        </div>
+      </div>
+    </details>
+  )
+}

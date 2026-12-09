@@ -713,11 +713,13 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
     draw();
     heroEl.classList.add('is-in');
     status(`Saved ${when(r.updated)}`);
-    if (!rulesCache)
+    const addQ = new URLSearchParams(location.search).get('add');
+    if (!rulesCache || addQ)
       rules()
         .then((R) => {
           rulesCache = R;
           recalc();
+          if (addQ) addFromEntry(addQ, R);
         })
         .catch(() => {});
     document.title = `${sh.header.name || 'Character'} · Character sheet`;
@@ -1194,6 +1196,21 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
     const v = await ask(root, title, wrap, '');
     if (!v || !chosen) return;
     applyPick(kind, chosen, R);
+  }
+
+  /** ?add=kind:slug from an entry page's "+ Character": apply it as the matching Codex pick, once. */
+  function addFromEntry(q: string, R: Rules) {
+    const u = new URL(location.href);
+    u.searchParams.delete('add');
+    window.history.replaceState(null, '', u.toString());
+    const [kind, slug] = [q.slice(0, q.indexOf(':')), q.slice(q.indexOf(':') + 1)];
+    const list: Record<string, any[]> = { class: R.classes, species: R.species, background: R.backgrounds, feat: R.feats, spell: R.spells, equipment: R.equipment, magic: R.magic };
+    const x = list[kind]?.find((y) => y.slug === slug);
+    if (!x) return status(`Could not find ${slug} to add`, true);
+    if (readonly) return status(`Unlock the sheet (PIN) to add ${x.name}`, true);
+    if (x.rs && x.rs !== sh.ruleset) status(`Note: ${x.name} is from the ${x.rs} rules; this sheet uses ${sh.ruleset}.`);
+    setTab(kind === 'spell' ? 'spells' : kind === 'equipment' || kind === 'magic' ? 'gear' : kind === 'feat' ? 'features' : 'build');
+    applyPick(kind, x, R);
   }
 
   function addFeature(name: string, source: string, text: string) {

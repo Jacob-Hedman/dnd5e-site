@@ -3,6 +3,7 @@
 // depends on the kind: classes get their level table and features, subclasses their features,
 // species their traits and subraces, spells their stat lines and class lists, monsters a stat block.
 // Text arrives as HTML rendered by scripts/export-data.mjs (Markdown from dnd5e-db, HTML escaped).
+import AddToCharacter from './AddToCharacter.astro';
 import Sigil from './Sigil.astro';
 import { sectionByKind, sectionCode, GROUP_COLOR, hrefFor } from '../lib/sections';
 import { loadFull } from '../lib/data';
@@ -138,6 +139,7 @@ const tagRows = TAG_LABEL.map(([f, label]) => [label, f, (rec.tags?.[f] ?? []) a
         {rec.license === 'CC-BY-4.0' && <span class="tag green" title="Creative Commons Attribution 4.0">SRD · CC-BY-4.0</span>}
         {rec.also_in && <span class="tag" title="Also printed in">Also in {rec.also_in}</span>}
         {twin && <a class="tag tag-link" href={hrefFor(k, twin.slug)}>See the {twin.rs} version →</a>}
+        <AddToCharacter rec={rec} />
       </div>
       {
         glance.length > 0 && (
