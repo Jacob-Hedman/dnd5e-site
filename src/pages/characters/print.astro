@@ -4,7 +4,7 @@
 // and Classic (the traditional serif, parchment-and-crimson sheet look, src/styles/print5e-classic.css).
 // A static shell: src/scripts/print5e.ts loads the sheet from /api/characters/:id, works out every number with
 // src/lib/sheet5e.ts and draws the pages with src/lib/print5e.ts. "Print / Save as PDF" opens the browser's
-// print dialog (choose "Save as PDF" for a file). Pages fit A4 and US Letter alike. Read only: nothing is saved.
+// print dialog (choose "Save as PDF" for a file). Pages are A4 (Jacob's choice). Read only: nothing is saved.
 import '@fontsource-variable/schibsted-grotesk';
 import '@fontsource/ibm-plex-mono/400.css';
 import '@fontsource/ibm-plex-mono/500.css';
@@ -42,7 +42,7 @@ import '../../styles/print5e-classic.css';
       </span>
       <button type="button" class="pr-go" data-print disabled>Print / Save as PDF</button>
     </div>
-    <p class="pr-hint">In the print dialog choose <b>Save as PDF</b> for a file. Margins: <b>Default</b>; tick <b>Background graphics</b> if the black plates print white.</p>
+    <p class="pr-hint">In the print dialog choose <b>Save as PDF</b> for a file. Paper: <b>A4</b>, margins <b>Default</b>; tick <b>Background graphics</b> if the black plates print white.</p>
     <main class="pr-pages" data-pages></main>
   </body>
 </html>
