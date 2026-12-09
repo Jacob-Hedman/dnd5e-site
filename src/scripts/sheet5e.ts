@@ -12,7 +12,7 @@
 import {
   ABILITIES, AB_NAME, SKILLS, SKILL_BY_NAME, normalize, derive, signed, itemFromCodex,
   planLevel, applyLevel, splitOptions, backgroundSkills, SPECIES_SKIP, removeLevel, featAbility, prereqProblems, speciesBonuses, setGrant, spellLimits, resources, restResources, granted, fxFor, fxKeys, magicItemFromCodex,
-  type Sheet, type Derived, type Effect, type EffMod, type Item, type Ab, type Grant, type RClass, type RSub,
+  type Sheet, type Derived, type Effect, type EffMod, type Item, type Attack, type Ab, type Grant, type RClass, type RSub,
 } from '../lib/sheet5e';
 import { gi } from '../lib/gameicons';
 import { api, ask, esc, getPin, setPin, when, ApiError, type Loaded } from './api';
@@ -103,6 +103,11 @@ export function initSheet5e() {
     form.innerHTML = [
       drawHead(), drawClasses(), drawAbilities(), drawCombat(), drawEffects(), drawAttacks(), drawSpells(), drawFeatures(), drawGear(), drawStory(),
     ].join('');
+    // Column names on each cell, so narrow screens can show the wide tables as stacked cards (sheet5e.css).
+    form.querySelectorAll<HTMLTableElement>('table.s5-attacks, table.s5-inv, table.s5-classes').forEach((t) => {
+      const heads = [...t.querySelectorAll('thead th')].map((th) => th.textContent?.trim() ?? '');
+      t.querySelectorAll('tbody tr').forEach((tr) => [...tr.children].forEach((td, i) => heads[i] && !td.hasAttribute('colspan') && td.setAttribute('data-l', heads[i])));
+    });
     dynSig.clear();
     recalc();
     window.scrollTo(0, scroll);
@@ -744,7 +749,7 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
             const u = new URL(location.href);
             u.searchParams.delete('guide');
             window.history.replaceState(null, '', u.toString());
-            guide();
+            guide(true);
           }
         })
         .catch(() => {});
@@ -1093,14 +1098,26 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
 
   // ------------------------------------------------------------------------------------------ new character, step by step
   // Rules and name -> ability scores -> species -> background -> class and level -> gear -> spells. Cancel skips a step.
-  async function guide() {
+  /** The setup wizard. `fromNew`: started right after the New character dialog, which already asked name and rules. */
+  async function guide(fromNew = false) {
     if (readonly) return status('Unlock the sheet to edit it', true);
+    if (guiding) return;
+    guiding = true;
+    try {
+      await guideSteps(fromNew);
+    } finally {
+      guiding = false;
+    }
+  }
+  let guiding = false;
+  async function guideSteps(fromNew: boolean) {
     const R = await getRules();
     if (!R) return;
-    const step = (n: number, t: string) => `Step ${n} of 7 · ${t}`;
+    const skip = fromNew ? 1 : 0;
+    const step = (n: number, t: string) => `Step ${n - skip} of ${7 - skip} · ${t}`;
     const intro = (t: string) => `<p class="cs-hint">${t} Cancel skips this step.</p>`;
     // 1. name and rules
-    let v = await ask(root, step(1, 'Name and rules'), `${intro('Who is it, and which rules does your table use? Ask your DM if unsure.')}
+    let v = fromNew ? null : await ask(root, step(1, 'Name and rules'), `${intro('Who is it, and which rules does your table use? Ask your DM if unsure.')}
 <label class="cs-hf"><input name="name" value="${esc(sh.header.name)}" placeholder="Character name" /><span>Character name</span></label>
 <label class="cs-hf"><input name="player" value="${esc(sh.header.player)}" /><span>Player</span></label>
 <label class="cs-hf"><select name="rs"><option value="2024"${sh.ruleset === '2024' ? ' selected' : ''}>2024 rules (newer)</option><option value="2014"${sh.ruleset === '2014' ? ' selected' : ''}>2014 rules</option></select><span>Rules</span></label>`, 'Next');
@@ -1181,70 +1198,130 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
     const R = await getRules();
     if (!R) return;
     const all = [...R.equipment, ...R.magic.map((m: any) => ({ ...m, rarity: m.rarity ?? '' }))];
+    const keyOf = (x: any) => `${x.rarity !== undefined ? 'm' : 'e'}:${x.slug}`;
     const wrap = document.createElement('div');
-    wrap.innerHTML = `<div class="s5-cats" role="tablist">${[['all', 'All'], ...ITEM_CATS.map(([k, l]) => [k, l])].map(([k, l], i) => `<button type="button" class="cmp-btn${i ? '' : ' is-on'}" data-cat="${k}">${l}</button>`).join('')}</div>
-<div class="cs-cx"><input type="search" placeholder="Search items" aria-label="Search" data-q /><label class="cs-check s5-both"><input type="checkbox" data-both /><span>Both rule sets</span></label></div>
-<p class="s5-added" data-added hidden></p><ul class="cs-cx-list s5-items" data-res></ul>`;
+    wrap.className = 's5-ipick';
+    wrap.innerHTML = `<div class="s5-cats" role="group" aria-label="Category">${[['all', 'All'], ...ITEM_CATS.map(([k, l]) => [k, l])].map(([k, l], i) => `<button type="button" class="s5-cat${i ? '' : ' is-on'}" data-cat="${k}" aria-pressed="${i ? 'false' : 'true'}">${l}</button>`).join('')}</div>
+<div class="cs-cx"><input type="search" placeholder="Search items" aria-label="Search items" data-q /><label class="cs-check s5-both"><input type="checkbox" data-both /><span>Both rule sets</span></label></div>
+<div class="s5-added" data-added hidden></div><ul class="s5-ilist" data-res></ul>`;
     const q = wrap.querySelector<HTMLInputElement>('[data-q]')!;
     const both = wrap.querySelector<HTMLInputElement>('[data-both]')!;
     const res = wrap.querySelector<HTMLElement>('[data-res]')!;
     const addedEl = wrap.querySelector<HTMLElement>('[data-added]')!;
     let cat = 'all';
-    const added: string[] = [];
+    /** What this dialog added, newest last, so each can be taken back exactly. */
+    const log: { key: string; name: string; item: Item; attack: Attack | null; merged: boolean }[] = [];
+    const count = (key: string) => log.filter((l) => l.key === key).length;
     const detail = (x: any) =>
       x.rarity !== undefined
         ? [x.type, x.rarity, x.attunement && 'attunement'].filter(Boolean).join(' · ')
         : [x.subcategory || x.category, x.armor_class && `AC ${x.armor_class}`, x.damage, x.properties, x.cost, x.weight ? `${x.weight} lb` : ''].filter(Boolean).join(' · ');
+    const row = (x: any) => {
+      const k = keyOf(x);
+      const n = count(k);
+      return `<li class="s5-irow${n ? ' is-added' : ''}" data-key="${esc(k)}"><span class="s5-iname">${esc(x.name)}${x.rs !== sh.ruleset ? ` <small>(${esc(x.rs)})</small>` : ''}</span><small class="s5-idet">${esc(detail(x))}</small>
+<span class="s5-iacts">${n ? `<button type="button" class="s5-ib" data-rm="${esc(k)}" aria-label="Remove one ${esc(x.name)}">−</button><b class="s5-in" aria-label="${n} added">${n}</b>` : ''}<button type="button" class="s5-ib is-add" data-add-item="${esc(k)}" aria-label="Add ${esc(x.name)}">+ Add</button></span></li>`;
+    };
+    const showAdded = () => {
+      const groups = new Map<string, { name: string; n: number }>();
+      for (const l of log) groups.set(l.key, { name: l.name, n: (groups.get(l.key)?.n ?? 0) + 1 });
+      addedEl.hidden = !groups.size;
+      addedEl.innerHTML = groups.size
+        ? `<span class="s5-added-l">Added:</span>${[...groups].map(([k, g]) => `<button type="button" class="s5-chip" data-rm="${esc(k)}" title="Remove one">${esc(g.name)}${g.n > 1 ? ` ×${g.n}` : ''} <span aria-hidden="true">×</span><span class="sr-only">remove one</span></button>`).join('')}`
+        : '';
+    };
     const show = () => {
       const words = q.value.toLowerCase().split(/\s+/).filter(Boolean);
       const test = ITEM_CATS.find(([k]) => k === cat)?.[2] ?? (() => true);
       const ql = q.value.trim().toLowerCase();
-      const rank = (x: any) => { const nm = x.name.toLowerCase(); return nm === ql ? 0 : nm.startsWith(ql) ? 1 : 2; };
+      const rank = (x: any) => { const nm = x.name.toLowerCase(); return nm === ql ? 0 : nm.startsWith(ql) ? 1 : words.every((w) => nm.split(/[\s,()]+/).some((t: string) => t.startsWith(w))) ? 2 : 3; };
       const hits = all
         .filter((x) => (both.checked || x.rs === sh.ruleset) && test(x) && words.every((w) => x.name.toLowerCase().includes(w)))
-        .sort((a, b) => rank(a) - rank(b) || (a.rs === sh.ruleset ? 0 : 1) - (b.rs === sh.ruleset ? 0 : 1))
+        .sort((a, b) => rank(a) - rank(b) || (a.rs === sh.ruleset ? 0 : 1) - (b.rs === sh.ruleset ? 0 : 1) || a.name.localeCompare(b.name))
         .slice(0, 200);
-      res.innerHTML = hits.length
-        ? hits.map((x) => `<li><button type="button" data-slug="${esc(x.slug)}" data-mg="${x.rarity !== undefined ? 1 : ''}"><span>${esc(x.name)}${x.rs !== sh.ruleset ? ` <small>(${esc(x.rs)})</small>` : ''}</span><small>${esc(detail(x))}</small><em>+ Add</em></button></li>`).join('')
-        : '<li class="s5-empty">Nothing found.</li>';
+      res.innerHTML = hits.length ? hits.map(row).join('') : '<li class="s5-empty">Nothing found.</li>';
     };
-    wrap.addEventListener('click', (e) => {
-      const c = (e.target as HTMLElement).closest<HTMLElement>('[data-cat]');
-      if (c) {
-        cat = c.dataset.cat!;
-        wrap.querySelectorAll('[data-cat]').forEach((b) => b.classList.toggle('is-on', b === c));
-        return show();
-      }
-      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-slug]');
-      if (!b) return;
-      const x = all.find((y) => y.slug === b.dataset.slug && (y.rarity !== undefined) === !!b.dataset.mg);
-      if (!x) return;
+    const redrawRow = (k: string) => {
+      const li = res.querySelector<HTMLElement>(`[data-key="${CSS.escape(k)}"]`);
+      const x = all.find((y) => keyOf(y) === k);
+      if (li && x) li.outerHTML = row(x);
+      showAdded();
+    };
+    const addOne = (x: any) => {
+      const k = keyOf(x);
       if (x.rarity !== undefined) {
-        const { item, attack } = magicItemFromCodex(x, rulesCache?.equipment ?? []);
+        const { item, attack } = magicItemFromCodex(x, R.equipment ?? []);
         sh.inventory.push(item);
         if (attack) sh.attacks.push(attack);
+        log.push({ key: k, name: x.name, item, attack, merged: false });
       } else {
         const same = sh.inventory.find((it) => it.slug === x.slug && it.kind === 'gear');
-        if (same) same.qty += 1;
-        else {
+        if (same) {
+          same.qty += 1;
+          log.push({ key: k, name: x.name, item: same, attack: null, merged: true });
+        } else {
           const { item, attack } = itemFromCodex(x);
           if (item.kind === 'armor' || item.kind === 'shield') for (const o of sh.inventory) if (o.kind === item.kind && o.equipped) o.equipped = false;
           sh.inventory.push(item);
           if (attack) sh.attacks.push(attack);
+          log.push({ key: k, name: x.name, item, attack, merged: false });
         }
       }
-      added.push(x.name);
-      addedEl.hidden = false;
-      addedEl.textContent = `Added: ${added.join(', ')}`;
-      b.classList.add('is-added');
+    };
+    const removeOne = (k: string) => {
+      const i = log.map((l) => l.key).lastIndexOf(k);
+      if (i < 0) return;
+      const [l] = log.splice(i, 1);
+      if (l.merged || (l.item.kind === 'gear' && l.item.qty > 1)) l.item.qty = Math.max(0, l.item.qty - 1);
+      else {
+        const at = sh.inventory.indexOf(l.item);
+        if (at >= 0) sh.inventory.splice(at, 1);
+        if (l.attack) {
+          const a = sh.attacks.indexOf(l.attack);
+          if (a >= 0) sh.attacks.splice(a, 1);
+        }
+      }
+      if (l.item.qty === 0) {
+        const at = sh.inventory.indexOf(l.item);
+        if (at >= 0) sh.inventory.splice(at, 1);
+      }
+    };
+    wrap.addEventListener('click', (e) => {
+      const t = e.target as HTMLElement;
+      const c = t.closest<HTMLElement>('[data-cat]');
+      if (c) {
+        cat = c.dataset.cat!;
+        wrap.querySelectorAll<HTMLElement>('[data-cat]').forEach((b) => {
+          b.classList.toggle('is-on', b === c);
+          b.setAttribute('aria-pressed', String(b === c));
+        });
+        return show();
+      }
+      const rm = t.closest<HTMLElement>('[data-rm]')?.dataset.rm;
+      if (rm) {
+        removeOne(rm);
+        changed();
+        return redrawRow(rm);
+      }
+      const k = t.closest<HTMLElement>('[data-add-item]')?.dataset.addItem ?? (t.closest('.s5-iacts') ? null : t.closest<HTMLElement>('.s5-irow')?.dataset.key);
+      if (!k) return;
+      const x = all.find((y) => keyOf(y) === k);
+      if (!x) return;
+      addOne(x);
       changed();
+      redrawRow(k);
     });
     q.addEventListener('input', show);
     both.addEventListener('change', show);
     show();
-    await ask(root, 'Add items', wrap, 'Done');
+    const ok = await ask(root, 'Add items', wrap, 'Done');
+    if (!ok && log.length) {
+      // Cancel takes back everything this dialog added.
+      while (log.length) removeOne(log[log.length - 1].key);
+      changed();
+    }
     draw();
-    if (added.length) status(`Added ${added.length} item${added.length > 1 ? 's' : ''}`);
+    if (ok && log.length) status(`Added ${log.length} item${log.length > 1 ? 's' : ''}`);
   }
 
   // ------------------------------------------------------------------------------------------ the Codex
@@ -1441,7 +1518,7 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
       html.push(`<fieldset class="s5-fs"><legend>Expertise: choose ${p.expertise} proficient skills</legend><div class="s5-skillpick">${SKILLS.map(([k, n]) => {
         const has = sh.skills[k] === 2 || d.granted.skills[k]?.expert;
         return `<label class="cs-check"><input type="checkbox" data-exp value="${esc(n)}"${has ? ' disabled' : ''} /><span>${esc(n)}${has ? ' (expert)' : ''}</span></label>`;
-      }).join('')}</div><p class="cs-hint">Thieves’ Tools expertise: note it on the Tools line.</p></fieldset>`);
+      }).join('')}</div><p class="cs-hint">Only skills you are proficient in can be picked; tick skills above first. Thieves’ Tools expertise: note it on the Tools line.</p></fieldset>`);
     if (p.asi)
       html.push(`<fieldset class="s5-fs"><legend>Ability Score Improvement</legend>
 <label class="cs-check"><input type="radio" name="asim" value="asi" checked /><span>Increase scores:</span></label> ${abSel('asi1', ABILITIES)} +1 and ${abSel('asi2', ABILITIES)} +1 <small>(the same twice is +2; maximum 20)</small><br />
@@ -1474,6 +1551,22 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
     wrap.addEventListener('input', (e) => {
       if ((e.target as HTMLElement).matches('[data-hproll]')) wrap.querySelector<HTMLInputElement>('input[name="hpm"][value="roll"]')!.checked = true;
     });
+    // Expertise: only skills the character is proficient in (already, or ticked above in this dialog) can be picked.
+    const syncExp = () => {
+      const ticked = new Set([...wrap.querySelectorAll<HTMLInputElement>('[data-skill]:checked')].map((x) => x.value.toLowerCase()));
+      wrap.querySelectorAll<HTMLInputElement>('[data-exp]').forEach((x) => {
+        const k = SKILL_BY_NAME[x.value.toLowerCase()];
+        const expert = sh.skills[k] === 2 || d.granted.skills[k]?.expert;
+        const prof = sh.skills[k] > 0 || !!d.granted.skills[k] || ticked.has(x.value.toLowerCase());
+        x.disabled = !!expert || !prof;
+        if (x.disabled && !expert) x.checked = false;
+        x.closest('label')?.classList.toggle('is-off', x.disabled);
+      });
+    };
+    wrap.addEventListener('change', (e) => {
+      if ((e.target as HTMLElement).matches('[data-skill]')) syncExp();
+    });
+    syncExp();
     let choices: Parameters<typeof applyLevel>[2] = {};
     const check = async () => {
       const ch: typeof choices = {};

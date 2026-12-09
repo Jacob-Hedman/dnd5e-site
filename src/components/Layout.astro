@@ -31,7 +31,7 @@ const isIn = (route: string) => path === `/${route}` || path.startsWith(`/${rout
 const inDrawer = DRAWERS.some((s) => isIn(s.route));
 const groups = sectionsByGroup();
 const EXTRA = [
-  { href: '/characters/', label: 'Characters' },
+  { href: '/characters/', label: 'Character creator & sheets' },
   { href: '/reference/glossary/', label: 'Rules glossary' },
   { href: '/about', label: 'About & sources' },
   { href: `${gate}/__go?to=35`, label: 'Switch to D&D 3.5' },
