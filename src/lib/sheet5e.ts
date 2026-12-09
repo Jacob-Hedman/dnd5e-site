@@ -509,6 +509,8 @@ export interface LevelUp {
   asi: boolean;
   /** This level gives an Epic Boon feat (2024, level 19). */
   boon: boolean;
+  /** Skills this level's Expertise feature doubles (0 when none). */
+  expertise: number;
   skills: { n: number; from: string[] } | null;
   profs: string[];
   other: string[];
@@ -551,6 +553,7 @@ export function planLevel(sh: Sheet, cls: RClass, subs: RSub[], scores?: Record<
     cls, level, first, multiclass, problems: [...new Set(problems)], features, options, pickSubclass,
     asi: own.some((f) => ASI.test(f.n)),
     boon: own.some((f) => BOON.test(f.n)),
+    expertise: [...own, ...subOwn].some((f) => /^expertise$/i.test(f.n)) ? 2 : 0,
     skills: level !== 1 ? null : first ? b?.skills ?? null : b?.mc.skills ?? null,
     profs: level !== 1 ? [] : first ? b?.profs ?? [] : b?.mc.profs ?? [],
     other: level === 1 && first ? b?.other ?? [] : [],
@@ -586,6 +589,27 @@ export interface LevelChoices {
   skills?: string[];
   /** The option picked for each choice, by its parent feature's name. */
   options?: Record<string, string>;
+  /** Skills chosen for this level's Expertise. */
+  expertise?: string[];
+}
+
+/**
+ * "you gain proficiency with the disguise kit and the poisoner's kit" -> the armour, weapons and tools it names.
+ * Skill choices ("three skills of your choice") are left to the reader.
+ */
+export function profsFromText(text: string): Pick<Grant, 'armor' | 'weapons' | 'tools'> {
+  const out: string[] = [];
+  const re = /proficiency (?:with|in) ([^.;]+)/gi;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text))) {
+    const part = m[1];
+    if (/skill|of your choice|following/i.test(part)) continue;
+    for (const x of part.split(/,\s*(?:and\s+)?|\s+and\s+/)) {
+      const t = x.replace(/^(the|all|a|an)\s+/i, '').replace(/\s+(if|when|that|which)\b.*$/i, '').trim();
+      if (t && t.length < 40) out.push(t.replace(/^\w/, (c) => c.toUpperCase()));
+    }
+  }
+  return sortProfs(out);
 }
 
 const srcOf = (slug: string, level: number) => `class:${slug}:${level}`;
@@ -612,13 +636,23 @@ export function applyLevel(sh: Sheet, p: LevelUp, ch: LevelChoices = {}): void {
   if (sp.tools?.length) g.tools = sp.tools;
   const sk = skillKeys(ch.skills ?? []).slice(0, p.skills?.n ?? 0);
   if (sk.length) g.skills = sk;
-  if (g.saves || g.armor || g.weapons || g.tools || g.skills) sh.grants.push(g);
+  const ex = skillKeys(ch.expertise ?? []).slice(0, p.expertise);
+  if (ex.length) g.expertise = ex;
+  // "Bonus Proficiencies" features (Assassin, Life Domain, College of Valor…) name armour, weapons and tools.
+  const subFeats = ch.subclass && p.pickSubclass ? ch.subclass.features.filter((f) => f.l <= p.level) : [];
+  for (const f of [...p.features, ...subFeats]) {
+    if (!/^bonus proficienc/i.test(f.n)) continue;
+    const bp = profsFromText(f.t);
+    for (const k of ['armor', 'weapons', 'tools'] as const) if (bp[k]?.length) g[k] = [...(g[k] ?? []), ...bp[k]!];
+  }
+  if (g.saves || g.armor || g.weapons || g.tools || g.skills || g.expertise) sh.grants.push(g);
   if (ch.subclass && p.pickSubclass) {
     c.subclass = ch.subclass.name;
     sh.grants.push({ src: `${src}:subclass`, label: ch.subclass.name });
     for (const f of ch.subclass.features.filter((f) => f.l <= p.level)) addFeat(sh, f.n, `${ch.subclass.name} ${f.l}`, f.t);
   }
-  for (const f of p.features) if (!f.sub) addFeat(sh, f.n, label, f.t);
+  // The "Roguish Archetype"-type placeholder says to pick a subclass; once picked it adds nothing.
+  for (const f of p.features) if (!f.sub && !(ch.subclass && SUBCLASS_PLACEHOLDER.test(f.n))) addFeat(sh, f.n, label, f.t);
   for (const f of p.features) if (f.sub) addFeat(sh, f.n, `${c.subclass} ${p.level}`, f.t);
   for (const o of p.options) {
     const pick = o.list.find((f) => f.n === ch.options?.[o.parent]);
@@ -695,6 +729,22 @@ export function prereqProblems(sh: Sheet, text: string | null | undefined, score
     if (/spellcasting|pact magic/i.test(part) && !sh.classes.some((c) => casterOf(c) !== 'none')) out.push('Needs the Spellcasting or Pact Magic feature');
   }
   return out;
+}
+
+/** Species traits that only restate what the sheet already has in its own fields. */
+export const SPECIES_SKIP = /^(ability score increases?|ability scores|creature type|type|size|speed|age|alignment)$/i;
+
+/** A background's skill line -> the fixed skills and the choice it offers. */
+export function backgroundSkills(text: string | null | undefined): { fixed: string[]; choose: number; from: string[] } {
+  const t = String(text ?? '');
+  const names = SKILLS.map(([, n]) => n).filter((n) => new RegExp(`\\b${n}\\b`, 'i').test(t));
+  if (!/choose|of your choice|or\b/i.test(t)) return { fixed: names, choose: 0, from: [] };
+  const num = /\b(one|two|three|four)\b/i.exec(t)?.[1]?.toLowerCase();
+  const n = { one: 1, two: 2, three: 3, four: 4 }[num ?? 'one'] ?? 1;
+  if (/^choose|from among|^\s*\w+ (?:of|from)/i.test(t.trim()) && names.length > n) return { fixed: [], choose: n, from: names };
+  // "Insight and one … skill of your choice": the named ones are given, the rest is a free pick.
+  const fixed = names.slice(0, 1);
+  return { fixed, choose: n, from: SKILLS.map(([, nm]) => nm).filter((x) => !fixed.includes(x)) };
 }
 
 /** Species ability bonuses ("Dex +2", "any +1") -> the fixed ones and the free choices. */

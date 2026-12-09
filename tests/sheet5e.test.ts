@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   normalize, newSheet, derive, mod, profBonus, spellSlots, pactMagic, parseAc, classFromCodex, itemFromCodex, type ClassEntry,
-  planLevel, applyLevel, removeLevel, splitOptions, featAbility, prereqProblems, speciesBonuses, spellLimits, resources, restResources, type RClass, type RSub,
+  planLevel, applyLevel, removeLevel, splitOptions, featAbility, profsFromText, backgroundSkills, prereqProblems, speciesBonuses, spellLimits, resources, restResources, type RClass, type RSub,
 } from '../src/lib/sheet5e.ts';
 
 const cls = (p: Partial<ClassEntry>): ClassEntry => ({ slug: '', name: 'X', levels: 1, subclass: '', hitDie: 8, caster: 'none', castAbility: '', hp: [], ...p });
@@ -293,4 +293,21 @@ test('feature choices: Fighting Style options are one choice, a lone sub-feature
   const r = splitOptions([f('Fighting Style'), f('Fighting Style: Archery'), f('Fighting Style: Defense'), f('Spellcasting'), f('Spellcasting: Wizard'), f('Second Wind')]);
   assert.deepEqual(r.plain.map((x) => x.n), ['Fighting Style', 'Spellcasting', 'Spellcasting: Wizard', 'Second Wind']);
   assert.deepEqual(r.options.map((o) => [o.parent, o.list.length]), [['Fighting Style', 2]]);
+});
+
+test('bonus proficiencies text, background skill lines, Expertise', () => {
+  assert.deepEqual(profsFromText("When you choose this archetype at 3rd level, you gain proficiency with the disguise kit and the poisoner's kit."), { armor: [], weapons: [], tools: ['Disguise kit', "Poisoner's kit"] });
+  assert.deepEqual(profsFromText('you gain proficiency with medium armor, shields, and martial weapons.'), { armor: ['Medium armor', 'Shields'], weapons: ['Martial weapons'], tools: [] });
+  assert.deepEqual(profsFromText('you gain proficiency with three skills of your choice.'), { armor: [], weapons: [], tools: [] });
+  assert.deepEqual(backgroundSkills('Insight, Religion'), { fixed: ['Insight', 'Religion'], choose: 0, from: [] });
+  assert.deepEqual(backgroundSkills('Choose two from among Deception, Insight, Persuasion, and Stealth'), { fixed: [], choose: 2, from: ['Deception', 'Insight', 'Persuasion', 'Stealth'] });
+  const b = backgroundSkills('Insight and one Intelligence, Wisdom, or Charisma skill of your choice');
+  assert.deepEqual([b.fixed, b.choose, b.from.length], [['Insight'], 1, 17]);
+  const rogue: RClass = { ...fighter, slug: 'rogue', name: 'Rogue', hit_die: 8, features: [{ l: 1, n: 'Expertise', t: '' }, { l: 1, n: 'Sneak Attack', t: '' }] };
+  const s = sheet({ abilities: { dex: { base: 16 } } });
+  const p = planLevel(s, rogue, []);
+  assert.equal(p.expertise, 2);
+  applyLevel(s, p, { skills: ['Athletics', 'Perception'], expertise: ['Perception'] });
+  assert.equal(derive(s).skills.perception, 0 + 4);
+  assert.equal(derive(s).skills.athletics, 0 + 2);
 });
