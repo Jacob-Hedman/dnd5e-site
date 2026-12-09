@@ -343,3 +343,6 @@ output.is-typed { text-decoration: underline wavy #b07d00; text-underline-offset
   .s5-inv .s5-itemc input[data-f$=".name"] { max-width: 460px; }
 }
 .is-play .s5-inv td { padding-top: 2px; padding-bottom: 2px; }
+.s5-rtools .s5-drag { cursor: grab; touch-action: none; font-size: 14px; }
+.s5-dropline { position: absolute; z-index: 70; height: 3px; background: var(--color-red); pointer-events: none; }
+.is-dragging { opacity: .45; }

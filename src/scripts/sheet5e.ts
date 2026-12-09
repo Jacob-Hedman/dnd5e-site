@@ -93,7 +93,7 @@ export function initSheet5e() {
     `<input class="cs-num s5-ov" data-ov="${key}" inputmode="numeric" placeholder="auto" value="${sh.overrides[key] ?? ''}" aria-label="${esc(label)} set by hand" title="Type a number to set ${esc(label)} by hand. Clear it to use the calculation again." />`;
   /** Edit-mode row tools: move up, move down, remove. */
   const tools = (list: string, i: number) =>
-    `<span class="s5-rtools s5-edit"><button type="button" data-mv="${list}.${i}.-1" aria-label="Move up" title="Move up">↑</button><button type="button" data-mv="${list}.${i}.1" aria-label="Move down" title="Move down">↓</button><button type="button" data-del="${list}" data-i="${i}" aria-label="Remove" title="Remove">×</button></span>`;
+    `<span class="s5-rtools s5-edit"><button type="button" class="s5-drag" data-drag="${list}.${i}" aria-label="Drag to move" title="Drag to move${list === 'features' || list === 'talents' ? ', also under another heading' : ''}">⠿</button><button type="button" data-mv="${list}.${i}.-1" aria-label="Move up" title="Move up">↑</button><button type="button" data-mv="${list}.${i}.1" aria-label="Move down" title="Move down">↓</button><button type="button" data-del="${list}" data-i="${i}" aria-label="Remove" title="Remove">×</button></span>`;
   const area = (path: string, rows = 3) => `<textarea data-f="${path}" data-t="text" rows="${rows}">${esc(getAt(sh, path))}</textarea>`;
   const sel = (path: string, opts: [string, string][]) => {
     const v = String(getAt(sh, path));
@@ -933,6 +933,61 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
     } else if (ccAt && !ccAt.matches('[data-roll]')) ccHide();
   });
   window.addEventListener('scroll', () => ccAt && ccHide(), { passive: true });
+
+  // ------------------------------------------------------------------------------------------ drag to move
+  // As on the 3.5 sheet: the ⠿ handle moves a row anywhere in its list; a heading takes the rows under it
+  // along. A red line shows where it lands. Pointer events, so it works by touch too. One change = one Undo.
+  form.addEventListener('pointerdown', (e) => {
+    const h = (e.target as HTMLElement).closest<HTMLElement>('[data-drag]');
+    if (!h || e.button > 0) return;
+    e.preventDefault();
+    const [list, si] = h.dataset.drag!.split('.');
+    const from = Number(si);
+    const rowOf = (el: Element) => el.closest<HTMLElement>('[data-frow], tr')!;
+    const me = rowOf(h);
+    const host = me.parentElement!;
+    const rows = [...host.children].filter((r) => r.querySelector(`[data-drag^="${list}."]`)) as HTMLElement[];
+    const idx = (r: HTMLElement) => Number(r.querySelector<HTMLElement>('[data-drag]')!.dataset.drag!.split('.')[1]);
+    const arr = (sh as any)[list] as any[];
+    // The block that moves: the row, or a heading and the rows under it up to the next heading.
+    let count = 1;
+    if (arr[from]?.heading) while (from + count < arr.length && !arr[from + count].heading) count++;
+    const line = document.createElement('div');
+    line.className = 's5-dropline';
+    document.body.append(line);
+    me.classList.add('is-dragging');
+    h.setPointerCapture(e.pointerId);
+    let to = from;
+    const move = (ev: PointerEvent) => {
+      let best = rows[rows.length - 1], after = true;
+      for (const r of rows) {
+        const b = r.getBoundingClientRect();
+        if (ev.clientY < b.top + b.height / 2 && (ev.clientX >= b.left - 40 && ev.clientX <= b.right + 40 || host.tagName === 'TBODY')) { best = r; after = false; break; }
+        if (ev.clientY < b.bottom) { best = r; after = true; }
+      }
+      to = idx(best) + (after ? 1 : 0);
+      const b = best.getBoundingClientRect();
+      line.style.cssText = `left:${b.left + window.scrollX}px;width:${b.width}px;top:${(after ? b.bottom : b.top) + window.scrollY - 1}px`;
+      if (ev.clientY < 60) window.scrollBy(0, -12);
+      else if (ev.clientY > window.innerHeight - 60) window.scrollBy(0, 12);
+    };
+    const end = () => {
+      h.removeEventListener('pointermove', move);
+      h.removeEventListener('pointerup', end);
+      h.removeEventListener('pointercancel', end);
+      line.remove();
+      me.classList.remove('is-dragging');
+      if (to >= from && to <= from + count) return;
+      const block = arr.splice(from, count);
+      arr.splice(to > from ? to - count : to, 0, ...block);
+      if (list === 'inventory') openItems.clear();
+      openRows.clear();
+      changed(true);
+    };
+    h.addEventListener('pointermove', move);
+    h.addEventListener('pointerup', end);
+    h.addEventListener('pointercancel', end);
+  });
 
   form.addEventListener('toggle', (e) => {
     const det = e.target as HTMLDetailsElement;
