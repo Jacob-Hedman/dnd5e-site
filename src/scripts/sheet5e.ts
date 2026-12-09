@@ -10,13 +10,14 @@
 //   data-o="path" [data-sg]                     a computed value from derive() (data-sg: shown signed)
 //   data-dyn="name"                              a block redrawn when what it shows changes
 import {
-  ABILITIES, AB_NAME, SKILLS, SKILL_BY_NAME, normalize, derive, signed, classFromCodex, itemFromCodex, abOfName,
-  type Sheet, type Derived,
+  ABILITIES, AB_NAME, SKILLS, SKILL_BY_NAME, normalize, derive, signed, itemFromCodex,
+  planLevel, applyLevel, splitOptions, removeLevel, featAbility, prereqProblems, speciesBonuses, setGrant, spellLimits, resources, restResources, granted,
+  type Sheet, type Derived, type Ab, type Grant, type RClass, type RSub,
 } from '../lib/sheet5e';
 import { api, ask, esc, getPin, setPin, when, ApiError, type Loaded } from './api';
 
 interface Rules {
-  classes: any[]; subclasses: any[]; species: any[]; backgrounds: any[]; feats: any[]; spells: any[]; equipment: any[]; magic: any[];
+  classes: (RClass & any)[]; subclasses: (RSub & any)[]; species: any[]; backgrounds: any[]; feats: any[]; spells: any[]; equipment: any[]; magic: any[];
 }
 let rulesP: Promise<Rules> | null = null;
 const rules = () => (rulesP ??= fetch('/data/sheet-rules.json', { credentials: 'same-origin' }).then((r) => {
@@ -127,7 +128,7 @@ export function initSheet5e() {
       .map(
         (c, i) => `<tr>
   <td>${c.slug ? link('class', c.slug, c.name) : inp(`classes.${i}.name`)}</td>
-  <td>${inp(`classes.${i}.levels`, 'num', 'class="cs-num"')}</td>
+  <td class="s5-lvcell">${inp(`classes.${i}.levels`, 'num', 'class="cs-num"')}${c.slug ? `<button type="button" class="cmp-btn s5-lvb" data-lvl-up="${i}" title="Take the next ${esc(c.name)} level" aria-label="Level up ${esc(c.name)}">+1</button><button type="button" class="cmp-btn s5-lvb" data-lvl-down="${i}" title="Take back the highest ${esc(c.name)} level" aria-label="Remove a ${esc(c.name)} level">−1</button>` : ''}</td>
   <td><input data-f="classes.${i}.subclass" data-t="text" value="${esc(c.subclass)}" list="s5-sub-${i}" placeholder="Subclass" /><datalist id="s5-sub-${i}" data-subs="${esc(c.slug)}"></datalist></td>
   <td>${sel(`classes.${i}.hitDie`, [6, 8, 10, 12].map((x) => [String(x), `d${x}`]))}</td>
   <td>${sel(`classes.${i}.caster`, [['none', 'No spells'], ['full', 'Full caster'], ['half', 'Half caster'], ['third', 'Third caster'], ['pact', 'Pact Magic']])}</td>
@@ -140,27 +141,31 @@ export function initSheet5e() {
       '01',
       'Classes',
       `<table class="cs-t s5-classes"><thead><tr><th>Class</th><th>Levels</th><th>Subclass</th><th>Hit die</th><th>Spellcasting</th><th>Ability</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="7" class="s5-empty">No class yet.</td></tr>'}</tbody></table>
-<div class="cs-adds"><button type="button" class="cmp-btn cs-primary" data-pick="class">+ Class from the Codex</button><button type="button" class="cmp-btn" data-add="classes">+ Custom class</button><button type="button" class="cmp-btn" data-act="features">Add class &amp; species features</button></div>
-<p class="cs-hint">Saving throw proficiencies come from the first class. Multiclass spell slots follow the ${sh.ruleset} rules.</p>`,
+<div class="cs-adds"><button type="button" class="cmp-btn cs-primary" data-pick="class">${sh.classes.length ? '+ Multiclass' : '+ Class from the Codex'}</button><button type="button" class="cmp-btn" data-add="classes">+ Custom class</button><button type="button" class="cmp-btn" data-act="features">Add missing class &amp; species features</button></div>
+<p class="cs-hint">+1 takes the next level: its features, hit points, subclass, Ability Score Improvement or feat, and (at 1st level) saves, proficiencies and skills. −1 takes the highest level back exactly. Multiclass spell slots follow the ${sh.ruleset} rules.</p>
+<div data-dyn="res"></div>`,
     );
   };
 
   const drawAbilities = () => {
+    const g = granted(sh);
+    const fromAb = (a: Ab) => sh.grants.filter((x) => x.ab?.[a]).map((x) => `${x.label} ${signed(x.ab![a]!)}`).join(', ');
     const abil = ABILITIES.map(
       (a) => `<tr><th class="cs-lab" title="${AB_NAME[a]}">${a.toUpperCase()}</th>
   <td>${inp(`abilities.${a}.base`, 'num', 'class="cs-num"')}</td><td>${inp(`abilities.${a}.bonus`, 'num', 'class="cs-num"')}</td>
+  <td class="s5-o" title="${esc(fromAb(a))}">${g.ab[a] ? signed(g.ab[a]) : '—'}</td>
   <td class="s5-o s5-big">${out(`scores.${a}`)}</td><td class="s5-o s5-big">${out(`mods.${a}`, true)}</td>
-  <td class="s5-c">${chk(`saves.${a}`, `aria-label="${AB_NAME[a]} save proficiency"`)}</td><td class="s5-o">${out(`saves.${a}`, true)}</td></tr>`,
+  <td class="s5-c">${g.saves[a] ? `<input type="checkbox" checked disabled title="From ${esc(g.saves[a])}" aria-label="${AB_NAME[a]} save proficiency, from ${esc(g.saves[a])}" />` : chk(`saves.${a}`, `aria-label="${AB_NAME[a]} save proficiency"`)}</td><td class="s5-o">${out(`saves.${a}`, true)}</td></tr>`,
     ).join('');
     const skills = SKILLS.map(
-      ([k, name, a]) => `<tr><td class="s5-c">${sel(`skills.${k}`, [['0', '—'], ['1', 'Prof'], ['2', 'Expert']])}</td><td class="s5-sk">${esc(name)} <small>${a.toUpperCase()}</small></td>
+      ([k, name, a]) => `<tr><td class="s5-c">${sel(`skills.${k}`, [['0', '—'], ['1', 'Prof'], ['2', 'Expert']])}</td><td class="s5-sk">${esc(name)} <small>${a.toUpperCase()}</small>${g.skills[k] ? ` <small class="s5-from" title="From ${esc(g.skills[k].from)}">${g.skills[k].expert ? 'expert' : 'prof'} · ${esc(g.skills[k].from)}</small>` : ''}</td>
   <td>${inp(`skillMisc.${k}`, 'num', 'class="cs-num" aria-label="Misc"')}</td><td class="s5-o">${out(`skills.${k}`, true)}</td></tr>`,
     ).join('');
     return sec(
       '02',
       'Abilities & skills',
       `<div class="s5-two">
-<div><table class="cs-t s5-abil"><thead><tr><th></th><th>Base</th><th>Bonus</th><th>Score</th><th>Mod</th><th>Save prof</th><th>Save</th></tr></thead><tbody>${abil}</tbody></table>
+<div><table class="cs-t s5-abil"><thead><tr><th></th><th>Base</th><th>Bonus</th><th title="From species, background, Ability Score Improvements and feats">Choices</th><th>Score</th><th>Mod</th><th>Save prof</th><th>Save</th></tr></thead><tbody>${abil}</tbody></table>
 <div class="cs-row s5-mini">${lab('Save misc', inp('saveMisc', 'num'))}<label class="cs-check">${chk('joat')}<span>Jack of All Trades (half proficiency on other checks)</span></label></div>
 <p class="cs-hint" data-dyn="abhint"></p>
 <dl class="s5-pass"><div><dt>Passive Perception</dt><dd>${out('passive.perception')}</dd></div><div><dt>Passive Investigation</dt><dd>${out('passive.investigation')}</dd></div><div><dt>Passive Insight</dt><dd>${out('passive.insight')}</dd></div></dl></div>
@@ -198,6 +203,7 @@ export function initSheet5e() {
   ${lab('Death saves ✗', sel(`${c}.deathFail`, [0, 1, 2, 3].map((x) => [String(x), String(x)])))}
   ${lab('Exhaustion', sel(`${c}.exhaustion`, [0, 1, 2, 3, 4, 5, 6].map((x) => [String(x), String(x)])))}
   <label class="cs-check">${chk(`${c}.inspiration`)}<span>${sh.ruleset === '2024' ? 'Heroic Inspiration' : 'Inspiration'}</span></label>
+  <button type="button" class="cmp-btn" data-act="short-rest">Short rest</button>
   <button type="button" class="cmp-btn" data-act="long-rest">Long rest</button>
 </div></div>`,
     );
@@ -247,7 +253,7 @@ export function initSheet5e() {
     return sec(
       '05',
       'Spellcasting',
-      `<div data-dyn="casting"></div><div data-dyn="slots"></div>
+      `<div data-dyn="casting"></div><div data-dyn="slots"></div><div data-dyn="limits"></div>
 ${lists || '<p class="s5-empty">No spells yet.</p>'}
 <div class="cs-adds"><button type="button" class="cmp-btn cs-primary" data-pick="spell">+ Spell from the Codex</button><button type="button" class="cmp-btn" data-add="spells">+ Custom spell</button></div>
 <p class="cs-hint">The tick marks a prepared spell.</p>`,
@@ -268,8 +274,38 @@ ${lists || '<p class="s5-empty">No spells yet.</p>'}
       'Features & traits',
       `${rows || '<p class="s5-empty">No features yet. “Add class &amp; species features” fills them in from the Codex.</p>'}
 <div class="cs-adds"><button type="button" class="cmp-btn cs-primary" data-pick="feat">+ Feat from the Codex</button><button type="button" class="cmp-btn" data-add="features">+ Feature</button></div>
-<div class="s5-profs">${lab('Armor', area('profs.armor', 2))}${lab('Weapons', area('profs.weapons', 2))}${lab('Tools', area('profs.tools', 2))}${lab('Languages', area('profs.languages', 2))}</div>`,
+${drawChoices()}
+<div class="s5-profs">${lab('Armor', area('profs.armor', 2))}${lab('Weapons', area('profs.weapons', 2))}${lab('Tools', area('profs.tools', 2))}${lab('Languages', area('profs.languages', 2))}</div>
+${drawGrantedProfs()}`,
     );
+  };
+
+  const grantLine = (x: Grant) =>
+    [
+      ...ABILITIES.filter((a) => x.ab?.[a]).map((a) => `${a.toUpperCase()} ${signed(x.ab![a]!)}`),
+      x.saves?.length ? `saves ${x.saves.map((a) => a.toUpperCase()).join(', ')}` : '',
+      x.skills?.length ? `skills ${x.skills.map((k) => SKILLS.find((s) => s[0] === k)?.[1] ?? k).join(', ')}` : '',
+      x.expertise?.length ? `expertise ${x.expertise.map((k) => SKILLS.find((s) => s[0] === k)?.[1] ?? k).join(', ')}` : '',
+      [...(x.armor ?? []), ...(x.weapons ?? []), ...(x.tools ?? []), ...(x.languages ?? [])].join(', '),
+    ].filter(Boolean).join(' · ');
+  // What each choice gave (a level's are taken back with −1; the others can be removed here).
+  const drawChoices = () => {
+    if (!sh.grants.length) return '';
+    const rows = sh.grants
+      .map((x) => ({ x, line: grantLine(x) }))
+      .filter((r) => r.line || !r.x.src.startsWith('class:'))
+      .map(
+        ({ x, line }) => `<li><b>${esc(x.label)}</b>${line ? ` <span>${esc(line)}</span>` : ''}${x.src.startsWith('class:') ? '' : `<button type="button" class="cmp-btn s5-x" data-ungrant="${esc(x.src)}" aria-label="Remove ${esc(x.label)}">×</button>`}</li>`,
+      )
+      .join('');
+    return `<h3 class="s5-lv">What your choices give</h3><ul class="s5-grants">${rows}</ul>`;
+  };
+  const drawGrantedProfs = () => {
+    const g = granted(sh).profs;
+    const parts = (
+      [['Armor', g.armor], ['Weapons', g.weapons], ['Tools', g.tools], ['Languages', g.languages]] as [string, string[]][]
+    ).filter(([, v]) => v.length);
+    return parts.length ? `<p class="cs-hint">Also from your choices: ${parts.map(([k, v]) => `${k}: ${esc(v.join(', '))}`).join('. ')}.</p>` : '';
   };
 
   const drawGear = () => {
@@ -349,7 +385,34 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
       const pact = d.pact ? `<label class="cs-hf s5-slot">${inp('pactUsed', 'num', 'aria-label="Pact slots used"')}<span>Pact (${ord(d.pact.level)}): used of ${d.pact.slots}</span></label>` : '';
       return cells || pact ? `<div class="s5-slots"><span class="s5-hd-h">Spell slots</span>${cells}${pact}</div>` : '';
     });
-    dyn('abhint', [sh.species.slug, sh.background.slug], () => abilityHint());
+    dyn('abhint', [sh.species.slug, sh.background.slug, !!rulesCache, sh.grants.map((x) => x.src)], () => abilityHint());
+    if (rulesCache) {
+      const R = rulesCache;
+      const lim = spellLimits(sh, R.classes);
+      dyn('limits', [lim], () =>
+        lim.length
+          ? `<table class="cs-t s5-lim"><thead><tr><th>Class</th><th>Cantrips</th><th>Spells</th></tr></thead><tbody>${lim
+              .map((l) => {
+                const cell = (have: number, max: number | null) => (max == null ? `${have}` : `<span class="${have > max ? 's5-over' : have === max ? 's5-full' : ''}">${have} / ${max}</span>`);
+                const what = l.mode === 'spellbook' ? 'prepared from the spellbook' : l.mode === 'prepared' ? 'prepared' : 'known';
+                return `<tr><td>${esc(l.cls)}</td><td>${cell(l.haveCantrips, l.cantrips)}</td><td>${cell(l.haveLeveled, l.leveled)} <small>${what}</small></td></tr>`;
+              })
+              .join('')}</tbody></table>`
+          : '',
+      );
+      const res = resources(sh, R.classes);
+      dyn('res', [res.map((r) => [r.key, r.value, r.max])], () =>
+        res.length
+          ? `<div class="s5-res"><span class="s5-hd-h">Class resources</span>${res
+              .map((r) =>
+                r.max
+                  ? `<label class="cs-hf s5-slot">${inp(`resUsed.${r.key}`, 'num', `placeholder="0" aria-label="${esc(r.label)} used"`)}<span>${esc(r.label)}: used of ${r.max}${r.rest ? ` · ${r.rest} rest` : ''}</span></label>`
+                  : `<span class="cs-hf s5-resv"><b>${esc(r.value)}</b><span>${esc(r.label)}</span></span>`,
+              )
+              .join('')}</div>`
+          : '',
+      );
+    }
   }
 
   // A block redrawn only when what it shows changes (so typing into it keeps focus).
@@ -370,9 +433,10 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
     const bon = [...(parent?.bonuses ?? []), ...(sp?.bonuses ?? [])];
     const bg = rulesCache.backgrounds.find((x) => x.slug === sh.background.slug);
     const parts = [];
-    if (bon.length) parts.push(`${esc(sh.species.name)}: ${esc(bon.join(', '))}`);
-    if (bg?.ability_options) parts.push(`${esc(bg.name)}: +2 and +1, or +1 to all three, among ${esc(bg.ability_options.toUpperCase().replace(/,/g, ', '))}`);
-    return parts.length ? `Ability bonuses to enter in Bonus. ${parts.join('. ')}.` : '';
+    const has = (src: string) => sh.grants.some((x) => x.src === src && x.ab && Object.keys(x.ab).length);
+    if (bon.length && !has('species')) parts.push(`${esc(sh.species.name)}: ${esc(bon.join(', '))}`);
+    if (bg?.ability_options && !has('background')) parts.push(`${esc(bg.name)}: +2 and +1, or +1 to all three, among ${esc(bg.ability_options.toUpperCase().replace(/,/g, ', '))}`);
+    return parts.length ? `Ability bonuses not applied yet (choose the species or background again to apply them, or enter them in Bonus). ${parts.join('. ')}.` : '';
   }
 
   // ------------------------------------------------------------------------------------------ saving
@@ -445,6 +509,13 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
     applyLock();
     draw();
     status(`Saved ${when(r.updated)}`);
+    if (!rulesCache)
+      rules()
+        .then((R) => {
+          rulesCache = R;
+          recalc();
+        })
+        .catch(() => {});
     document.title = `${sh.header.name || 'Character'} · Character sheet`;
   }
 
@@ -493,6 +564,12 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
       (sh as any)[add].push(n[add][0]);
       return changed(true);
     }
+    const up = t.closest<HTMLElement>('[data-lvl-up]')?.dataset.lvlUp;
+    if (up != null) return levelUp(sh.classes[Number(up)]?.slug ?? '');
+    const down = t.closest<HTMLElement>('[data-lvl-down]')?.dataset.lvlDown;
+    if (down != null) return levelDown(Number(down));
+    const ung = t.closest<HTMLElement>('[data-ungrant]')?.dataset.ungrant;
+    if (ung) return ungrant(ung);
     const pick = t.closest<HTMLElement>('[data-pick]')?.dataset.pick;
     if (pick) return pickFromCodex(pick);
     const q = t.closest<HTMLElement>('[data-hpq-act]')?.dataset.hpqAct;
@@ -530,6 +607,14 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
         back -= r;
       }
       if (c.exhaustion > 0) c.exhaustion -= 1;
+      if (rulesCache) restResources(sh, resources(sh, rulesCache.classes), 'long');
+      else sh.resUsed = {};
+      return changed(true);
+    }
+    if (act === 'short-rest') {
+      sh.pactUsed = 0;
+      if (rulesCache) restResources(sh, resources(sh, rulesCache.classes), 'short');
+      status('Short rest: Pact Magic slots and short-rest resources are back. Spend hit dice above.');
       return changed(true);
     }
     if (act === 'features') return addFeatures();
@@ -573,7 +658,8 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
     if (kind === 'spell') {
       items = R.spells.filter((s) => !myClasses.size || s.classes.some((c: string) => myClasses.has(base(c))));
       title = myClasses.size ? 'Add a spell (your classes’ lists)' : 'Add a spell';
-      sub = (x) => `${ord(x.level)}${x.level ? ' level' : ''} ${x.school ?? ''} · ${x.source}`;
+      const top = Math.max(d.pact?.level ?? 0, ...d.slots.map((n, i) => (n ? i + 1 : 0)));
+      sub = (x) => `${ord(x.level)}${x.level ? ' level' : ''} ${x.school ?? ''} · ${x.source}${sh.classes.length && x.level > top ? ' · above your spell slots' : ''}`;
     }
     if (kind === 'weapon') (items = R.equipment.filter((e) => e.category === 'weapon')), (title = 'Add a weapon'), (sub = (x) => [x.damage, x.properties].filter(Boolean).join(' · '));
     if (kind === 'equipment') (items = R.equipment), (title = 'Add equipment'), (sub = (x) => [x.subcategory || x.category, x.armor_class && `AC ${x.armor_class}`, x.damage, x.cost].filter(Boolean).join(' · '));
@@ -618,44 +704,10 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
   }
 
   function applyPick(kind: string, x: any, R: Rules) {
-    if (kind === 'class') {
-      const c = classFromCodex(x, 1);
-      if (!sh.classes.length) {
-        for (const s of x.saves ?? []) {
-          const a = abOfName(s);
-          if (a) sh.saves[a] = true;
-        }
-      }
-      sh.classes.push(c);
-      // A new character starts at full hit points.
-      if (!sh.combat.hp) sh.combat.hp = derive(sh).hpMax;
-    }
-    if (kind === 'species') {
-      const parent = x.parent ? R.species.find((p) => p.slug === x.parent) : null;
-      sh.species = { slug: x.slug, name: x.name };
-      const speed = x.speed ?? parent?.speed;
-      if (speed) sh.combat.speed = speed;
-      const size = x.size ?? parent?.size;
-      if (size && /^(tiny|small|medium|large)/i.test(size)) sh.header.size = size.split(/\s/)[0].replace(/^\w/, (m: string) => m.toUpperCase());
-      for (const t of [...(parent?.traits ?? []), ...(x.traits ?? [])]) addFeature(t.n, x.name, t.t);
-    }
-    if (kind === 'background') {
-      sh.background = { slug: x.slug, name: x.name };
-      for (const s of String(x.skills ?? '').split(/,\s*/)) {
-        const k = SKILL_BY_NAME[s.trim().toLowerCase()];
-        if (k && sh.skills[k] === 0) sh.skills[k] = 1;
-      }
-      const addTo = (key: 'tools' | 'languages', v: string | null) => {
-        if (v && !sh.profs[key].toLowerCase().includes(v.toLowerCase())) sh.profs[key] = [sh.profs[key], v].filter(Boolean).join(', ');
-      };
-      addTo('tools', x.tools);
-      addTo('languages', x.languages);
-      if (x.feat) {
-        const f = R.feats.find((f) => f.name.toLowerCase() === String(x.feat).toLowerCase() && f.rs === x.rs) ?? R.feats.find((f) => f.name.toLowerCase() === String(x.feat).toLowerCase());
-        addFeature(f?.name ?? x.feat, `${x.name} (background feat)`, f?.t ?? '');
-      }
-    }
-    if (kind === 'feat') addFeature(x.name, `Feat${x.source ? `, ${x.source}` : ''}`, x.t ?? '');
+    if (kind === 'class') return levelUp(x.slug);
+    if (kind === 'species') return chooseSpecies(x, R);
+    if (kind === 'background') return chooseBackground(x, R);
+    if (kind === 'feat') return chooseFeat(x);
     if (kind === 'spell') {
       const cls = sh.classes.find((c) => x.classes.some((s: string) => base(s) === base(c.slug || c.name.toLowerCase())));
       sh.spells.push({ name: x.name, slug: x.slug, level: x.level ?? 0, cls: cls?.name ?? '', prepared: false, notes: '' });
@@ -672,6 +724,277 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
     status(`Added ${x.name}`);
   }
 
+  // ------------------------------------------------------------------------------------------ building
+  const getRules = async (): Promise<Rules | null> => {
+    try {
+      return (rulesCache ??= await rules());
+    } catch (e: any) {
+      status(e.message, true);
+      return null;
+    }
+  };
+  const abSel = (name: string, from: readonly Ab[], blank = '—') =>
+    `<select data-${name}><option value="">${blank}</option>${from.map((a) => `<option value="${a}">${AB_NAME[a]}</option>`).join('')}</select>`;
+  const pickAb = (wrap: HTMLElement, name: string) => (wrap.querySelector<HTMLSelectElement>(`[data-${name}]`)?.value ?? '') as Ab | '';
+  const scoreNow = (a: Ab) => d.scores[a];
+  /** Adds up chosen increases; null with a reason when one would pass the maximum. */
+  const sumAb = (list: [Ab | '', number][], max: number): [Partial<Record<Ab, number>>, string | null] => {
+    const out: Partial<Record<Ab, number>> = {};
+    for (const [a, v] of list) if (a) out[a] = (out[a] ?? 0) + v;
+    for (const [a, v] of Object.entries(out) as [Ab, number][]) if (scoreNow(a) + v > max) return [out, `${AB_NAME[a]} would go past ${max}.`];
+    return [out, null];
+  };
+  const featOptions = (rs: string, filter: (f: any) => boolean) =>
+    (rulesCache?.feats ?? [])
+      .filter((f) => f.rs === rs && filter(f))
+      .map((f) => {
+        const pr = prereqProblems(sh, f.prerequisite, d.scores);
+        return `<option value="${esc(f.slug)}">${esc(f.name)}${pr.length ? ' (prerequisite not met)' : ''}</option>`;
+      })
+      .join('');
+  /** The ability choice a feat offers, drawn into `box`. */
+  const featAbBox = (box: HTMLElement, f: any) => {
+    const fa = f ? featAbility(f.ab || f.t || '') : null;
+    const pr = f ? prereqProblems(sh, f.prerequisite, d.scores) : [];
+    box.innerHTML = [
+      pr.length ? `<p class="cs-dlg-err">${esc(pr.join('. '))}.</p>` : '',
+      fa && fa.asi ? `<p>Increase: ${abSel('fa1', ABILITIES)} +1 and ${abSel('fa2', ABILITIES)} +1 (the same twice is +2).</p>` : '',
+      fa && !fa.asi ? `<p>${esc(f.name)}: ${abSel('fa1', fa.from)} +${fa.n} (maximum ${fa.max}).</p>` : '',
+      f?.t ? `<p class="cs-hint">${esc(String(f.t).slice(0, 300))}${String(f.t).length > 300 ? '…' : ''}</p>` : '',
+    ].join('');
+    return fa;
+  };
+  const featAbOf = (box: HTMLElement, fa: ReturnType<typeof featAbility>): [Partial<Record<Ab, number>>, string | null] => {
+    if (!fa) return [{}, null];
+    if (fa.asi) return sumAb([[pickAb(box, 'fa1'), 1], [pickAb(box, 'fa2'), 1]], fa.max);
+    const a = pickAb(box, 'fa1');
+    if (!a) return [{}, 'Choose the ability the feat increases.'];
+    return sumAb([[a, fa.n]], fa.max);
+  };
+
+  async function levelUp(slug: string) {
+    const R = await getRules();
+    if (!R) return;
+    const cls: RClass | undefined = R.classes.find((x) => x.slug === slug);
+    if (!cls) return status('That class is not in the Codex; change its levels by hand.', true);
+    const p = planLevel(sh, cls, R.subclasses, d.scores);
+    if (d.level >= 20) return status('Already level 20.', true);
+    const wrap = document.createElement('div');
+    wrap.className = 's5-lvl';
+    const subs = R.subclasses.filter((x) => x.cls === cls.slug);
+    const die = p.hitDie;
+    const html: string[] = [];
+    if (p.problems.length) html.push(`<p class="cs-dlg-err">${esc(p.problems.join('. '))}. You can still take the level.</p>`);
+    html.push(
+      d.level === 0
+        ? `<p>Hit points: ${die} (the full hit die at 1st level) ${signed(d.mods.con)} Con.</p>`
+        : `<fieldset class="s5-fs"><legend>Hit points: d${die} ${signed(d.mods.con)} Con</legend>
+<label class="cs-check"><input type="radio" name="hpm" value="avg" checked /><span>Average (${die / 2 + 1})</span></label>
+<label class="cs-check"><input type="radio" name="hpm" value="roll" /><span>Rolled</span></label>
+<input data-hproll class="cs-num" inputmode="numeric" aria-label="Rolled hit points" placeholder="1–${die}" />
+<button type="button" class="cmp-btn" data-roll>Roll d${die}</button></fieldset>`,
+    );
+    if (p.pickSubclass && subs.length)
+      html.push(`<label class="cs-hf s5-dlgf"><select data-sub><option value="">Choose…</option>${subs.map((x) => `<option value="${esc(x.slug)}">${esc(x.name)}${x.source ? ` (${esc(x.source)})` : ''}</option>`).join('')}</select><span>Subclass</span></label>`);
+    if (p.skills)
+      html.push(`<fieldset class="s5-fs"><legend>Skills: choose ${p.skills.n}</legend><div class="s5-skillpick">${p.skills.from
+        .map((n) => {
+          const k = SKILL_BY_NAME[n.toLowerCase()];
+          const already = k && (sh.skills[k] > 0 || d.granted.skills[k]);
+          return `<label class="cs-check"><input type="checkbox" data-skill value="${esc(n)}"${already ? ' disabled' : ''} /><span>${esc(n)}${already ? ' (have)' : ''}</span></label>`;
+        })
+        .join('')}</div></fieldset>`);
+    if (p.asi)
+      html.push(`<fieldset class="s5-fs"><legend>Ability Score Improvement</legend>
+<label class="cs-check"><input type="radio" name="asim" value="asi" checked /><span>Increase scores:</span></label> ${abSel('asi1', ABILITIES)} +1 and ${abSel('asi2', ABILITIES)} +1 <small>(the same twice is +2; maximum 20)</small><br />
+<label class="cs-check"><input type="radio" name="asim" value="feat" /><span>Or a feat:</span></label> <select data-feat><option value="">Choose…</option>${featOptions(cls.rs, (f) => !/epic|origin|fighting/.test(f.category ?? ''))}</select>
+<div data-featbox></div></fieldset>`);
+    if (p.boon)
+      html.push(`<fieldset class="s5-fs"><legend>Epic Boon</legend><select data-feat><option value="">Choose…</option>${featOptions(cls.rs, (f) => /epic/.test(f.category ?? ''))}</select><div data-featbox></div></fieldset>`);
+    for (const o of p.options)
+      html.push(`<label class="cs-hf s5-dlgf"><select data-opt="${esc(o.parent)}"><option value="">Choose…</option>${o.list.map((f) => `<option value="${esc(f.n)}">${esc(f.n.slice(o.parent.length + 2))}</option>`).join('')}</select><span>${esc(o.parent)}</span></label>`);
+    const feats = [...p.features.map((f) => f.n), ...(p.pickSubclass ? ['(the subclass’s features)'] : [])];
+    html.push(`<p><b>Gains:</b> ${feats.length ? esc(feats.join(', ')) : 'no new features'}.</p>`);
+    if (p.profs.length) html.push(`<p><b>Proficiencies:</b> ${esc(p.profs.join(', '))}${p.saves.length ? `; saving throws ${p.saves.map((a) => a.toUpperCase()).join(', ')}` : ''}.</p>`);
+    if (p.other.length) html.push(`<p class="cs-hint">Also: ${esc(p.other.join('; '))}. Enter these under Tools.</p>`);
+    wrap.innerHTML = html.join('');
+    let fa: ReturnType<typeof featAbility> = null;
+    const featSel = wrap.querySelector<HTMLSelectElement>('[data-feat]');
+    const featBox = wrap.querySelector<HTMLElement>('[data-featbox]');
+    const curFeat = () => R.feats.find((f) => f.slug === featSel?.value);
+    featSel?.addEventListener('change', () => {
+      fa = featAbBox(featBox!, curFeat());
+      const r = wrap.querySelector<HTMLInputElement>('input[name="asim"][value="feat"]');
+      if (r) r.checked = true;
+    });
+    wrap.addEventListener('click', (e) => {
+      if (!(e.target as HTMLElement).closest('[data-roll]')) return;
+      const v = 1 + (crypto.getRandomValues(new Uint32Array(1))[0] % die);
+      wrap.querySelector<HTMLInputElement>('[data-hproll]')!.value = String(v);
+      wrap.querySelector<HTMLInputElement>('input[name="hpm"][value="roll"]')!.checked = true;
+    });
+    wrap.addEventListener('input', (e) => {
+      if ((e.target as HTMLElement).matches('[data-hproll]')) wrap.querySelector<HTMLInputElement>('input[name="hpm"][value="roll"]')!.checked = true;
+    });
+    let choices: Parameters<typeof applyLevel>[2] = {};
+    const check = async () => {
+      const ch: typeof choices = {};
+      const mode = wrap.querySelector<HTMLInputElement>('input[name="hpm"]:checked')?.value;
+      if (mode === 'roll') {
+        const v = Math.trunc(Number(wrap.querySelector<HTMLInputElement>('[data-hproll]')!.value));
+        if (!(v >= 1 && v <= die)) return `Enter the roll (1–${die}) or take the average.`;
+        ch.hp = v;
+      }
+      if (p.pickSubclass && subs.length) {
+        const sc = subs.find((x) => x.slug === wrap.querySelector<HTMLSelectElement>('[data-sub]')!.value);
+        if (!sc) return 'Choose a subclass.';
+        ch.subclass = sc;
+      }
+      if (p.skills) {
+        const picked = [...wrap.querySelectorAll<HTMLInputElement>('[data-skill]:checked')].map((x) => x.value);
+        const open = wrap.querySelectorAll('[data-skill]:not([disabled])').length;
+        if (picked.length > p.skills.n) return `Choose at most ${p.skills.n} skills.`;
+        if (picked.length < Math.min(p.skills.n, open)) return `Choose ${Math.min(p.skills.n, open)} skills.`;
+        ch.skills = picked;
+      }
+      ch.options = {};
+      for (const sEl of wrap.querySelectorAll<HTMLSelectElement>('[data-opt]')) {
+        if (!sEl.value) return `Choose your ${sEl.dataset.opt}.`;
+        ch.options[sEl.dataset.opt!] = sEl.value;
+      }
+      const featMode = p.boon || wrap.querySelector<HTMLInputElement>('input[name="asim"]:checked')?.value === 'feat';
+      if ((p.asi || p.boon) && featMode) {
+        const f = curFeat();
+        if (!f) return p.boon ? 'Choose an Epic Boon.' : 'Choose a feat, or take the Ability Score Improvement.';
+        const [ab, err] = featAbOf(featBox!, fa);
+        if (err) return err;
+        ch.feat = { name: f.name, slug: f.slug, t: f.t ?? '', ab };
+      } else if (p.asi) {
+        const [ab, err] = sumAb([[pickAb(wrap, 'asi1'), 1], [pickAb(wrap, 'asi2'), 1]], 20);
+        if (err) return err;
+        if (!Object.keys(ab).length) return 'Choose the scores to increase.';
+        ch.asi = ab;
+      }
+      choices = ch;
+      return null;
+    };
+    const ok = await ask(root, `${cls.name} level ${p.level}${p.multiclass ? ' (multiclass)' : ''}`, wrap, 'Take the level', check);
+    if (!ok) return;
+    applyLevel(sh, p, choices);
+    changed(true);
+    status(`${cls.name} ${p.level} added`);
+  }
+
+  async function levelDown(i: number) {
+    const c = sh.classes[i];
+    if (!c) return;
+    const ok = await ask(root, `Remove ${c.name} level ${c.levels}?`, `<p>Takes back that level’s hit points, features and choices${c.levels === 1 ? ', and the class' : ''}. History keeps the current version.</p>`, 'Remove the level');
+    if (!ok) return;
+    removeLevel(sh, i);
+    changed(true);
+    status(`${c.name} level removed`);
+  }
+
+  function ungrant(src: string) {
+    const g = sh.grants.find((x) => x.src === src);
+    sh.grants = sh.grants.filter((x) => x.src !== src);
+    if (g && src.startsWith('feat:')) sh.features = sh.features.filter((f) => !(f.name === g.label && f.source.startsWith('Feat')));
+    changed(true);
+  }
+
+  async function chooseSpecies(x: any, R: Rules) {
+    const parent = x.parent ? R.species.find((p) => p.slug === x.parent) : null;
+    const b = speciesBonuses([...(parent?.bonuses ?? []), ...(x.bonuses ?? [])]);
+    let ab: Partial<Record<Ab, number>> = { ...b.fixed };
+    if (b.any.length) {
+      const wrap = document.createElement('div');
+      wrap.innerHTML = `${Object.keys(b.fixed).length ? `<p>Fixed: ${esc(Object.entries(b.fixed).map(([a, v]) => `${a.toUpperCase()} +${v}`).join(', '))}</p>` : ''}${b.any
+        .map((v, i) => `<p>${abSel(`sp${i}`, ABILITIES, 'Choose…')} +${v}</p>`)
+        .join('')}<p class="cs-hint">Each increase goes to a different score.</p>`;
+      const ok = await ask(root, `${x.name}: ability scores`, wrap, 'Apply', async () => {
+        const picks = b.any.map((_, i) => pickAb(wrap, `sp${i}`));
+        if (picks.some((a) => !a)) return 'Choose a score for each increase.';
+        if (new Set(picks).size < picks.length) return 'Choose different scores.';
+        return null;
+      });
+      if (!ok) return;
+      b.any.forEach((v, i) => {
+        const a = pickAb(wrap, `sp${i}`) as Ab;
+        ab[a] = (ab[a] ?? 0) + v;
+      });
+    }
+    const old = sh.species.name;
+    if (old) sh.features = sh.features.filter((f) => f.source !== old);
+    sh.species = { slug: x.slug, name: x.name };
+    const speed = x.speed ?? parent?.speed;
+    if (speed) sh.combat.speed = speed;
+    const size = x.size ?? parent?.size;
+    if (size && /^(tiny|small|medium|large)/i.test(size)) sh.header.size = size.split(/\s/)[0].replace(/^\w/, (m: string) => m.toUpperCase());
+    for (const t of [...(parent?.traits ?? []), ...(x.traits ?? [])]) addFeature(t.n, x.name, t.t);
+    sh.grants = sh.grants.filter((g) => g.src !== 'species');
+    if (Object.keys(ab).length) setGrant(sh, { src: 'species', label: x.name, ab });
+    changed(true);
+    status(`Species: ${x.name}`);
+  }
+
+  async function chooseBackground(x: any, R: Rules) {
+    const opts = String(x.ability_options ?? '').split(',').map((a) => a.trim()).filter((a) => (ABILITIES as readonly string[]).includes(a)) as Ab[];
+    let ab: Partial<Record<Ab, number>> = {};
+    if (opts.length === 3) {
+      const wrap = document.createElement('div');
+      wrap.innerHTML = `<p>${esc(x.name)} raises ${opts.map((a) => AB_NAME[a]).join(', ')}.</p>
+<label class="cs-check"><input type="radio" name="bgm" value="21" checked /><span>+2 to one and +1 to another:</span></label> ${abSel('bg2', opts)} +2, ${abSel('bg1', opts)} +1<br />
+<label class="cs-check"><input type="radio" name="bgm" value="111" /><span>+1 to all three</span></label>`;
+      const ok = await ask(root, `${x.name}: ability scores`, wrap, 'Apply', async () => {
+        if (wrap.querySelector<HTMLInputElement>('input[name="bgm"]:checked')?.value === '111') {
+          [ab] = sumAb(opts.map((a) => [a, 1]), 20);
+          return sumAb(opts.map((a) => [a, 1]), 20)[1];
+        }
+        const a2 = pickAb(wrap, 'bg2');
+        const a1 = pickAb(wrap, 'bg1');
+        if (!a2 || !a1 || a1 === a2) return 'Choose two different scores.';
+        const [r, err] = sumAb([[a2, 2], [a1, 1]], 20);
+        ab = r;
+        return err;
+      });
+      if (!ok) return;
+    }
+    const old = sh.background.name;
+    if (old) sh.features = sh.features.filter((f) => f.source !== `${old} (background feat)`);
+    sh.background = { slug: x.slug, name: x.name };
+    const g: Grant = { src: 'background', label: x.name };
+    if (Object.keys(ab).length) g.ab = ab;
+    const sk = String(x.skills ?? '').split(/,\s*/).map((n) => SKILL_BY_NAME[n.trim().toLowerCase()]).filter(Boolean);
+    if (sk.length) g.skills = sk;
+    if (x.tools) g.tools = [x.tools];
+    if (x.languages) g.languages = [x.languages];
+    setGrant(sh, g);
+    if (x.feat) {
+      const f = R.feats.find((f) => f.name.toLowerCase() === String(x.feat).toLowerCase() && f.rs === x.rs) ?? R.feats.find((f) => f.name.toLowerCase() === String(x.feat).toLowerCase());
+      addFeature(f?.name ?? x.feat, `${x.name} (background feat)`, f?.t ?? '');
+    }
+    changed(true);
+    status(`Background: ${x.name}`);
+  }
+
+  async function chooseFeat(f: any) {
+    const wrap = document.createElement('div');
+    const fa = featAbBox(wrap, f);
+    const have = sh.grants.filter((g) => g.src === `feat:${f.slug}` || g.src.startsWith(`feat:${f.slug}:`)).length;
+    if (have && !f.repeatable) wrap.insertAdjacentHTML('afterbegin', '<p class="cs-dlg-err">Already on the sheet, and this feat cannot be taken twice.</p>');
+    let ab: Partial<Record<Ab, number>> = {};
+    const ok = await ask(root, `Feat: ${f.name}`, wrap, 'Add the feat', async () => {
+      const [r, err] = featAbOf(wrap, fa);
+      ab = r;
+      return err;
+    });
+    if (!ok) return;
+    setGrant(sh, { src: have ? `feat:${f.slug}:${have + 1}` : `feat:${f.slug}`, label: f.name, ...(Object.keys(ab).length ? { ab } : {}) });
+    sh.features.push({ name: f.name, source: `Feat${f.source ? `, ${f.source}` : ''}`, text: f.t ?? '', uses: '' });
+    changed(true);
+    status(`Added ${f.name}`);
+  }
+
   async function addFeatures() {
     let R: Rules;
     try {
@@ -682,7 +1005,8 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
     let n = 0;
     for (const c of sh.classes) {
       const cr = R.classes.find((x) => x.slug === c.slug);
-      for (const f of cr?.features ?? []) if (f.l <= c.levels && addFeature(f.n, `${c.name} ${f.l}`, f.t)) n++;
+      const opts = new Set(splitOptions(cr?.features ?? []).options.flatMap((o) => o.list));
+      for (const f of cr?.features ?? []) if (f.l <= c.levels && !opts.has(f) && !/^ability score improvement$/i.test(f.n) && addFeature(f.n, `${c.name} ${f.l}`, f.t)) n++;
       const sc = R.subclasses.find((x) => x.cls === c.slug && x.name.toLowerCase() === c.subclass.trim().toLowerCase());
       for (const f of sc?.features ?? []) if (f.l <= c.levels && addFeature(f.n, `${sc.name} ${f.l}`, f.t)) n++;
     }

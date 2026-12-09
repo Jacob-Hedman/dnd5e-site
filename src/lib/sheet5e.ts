@@ -35,12 +35,31 @@ export interface ClassEntry {
   hitDie: number;
   caster: Caster;
   castAbility: Ab | '';
+  /** Hit points rolled at each level of this class (index = class level − 1); 0 = take the average. */
+  hp: number[];
 }
 export type Prof = 0 | 1 | 2; // none, proficient, expertise
 export interface Attack { name: string; ability: Ab | 'finesse' | 'spell'; prof: boolean; magic: number; misc: number; damage: string; type: string; addMod: boolean; notes: string }
 export interface Spell { name: string; slug: string; level: number; cls: string; prepared: boolean; notes: string }
 export interface Item { name: string; slug: string; kind: 'armor' | 'shield' | 'weapon' | 'gear' | 'magic'; qty: number; weight: number; equipped: boolean; ac: string; acBonus: number; attuned: boolean; notes: string }
 export interface Feature { name: string; source: string; text: string; uses: string }
+/**
+ * What a choice gave the character (a class level, the species, the background, a feat, an Ability Score
+ * Improvement). Kept apart from the hand-set fields so a level can be taken back exactly; `src` names the
+ * choice ('class:fighter:4', 'species', 'background', 'feat:alert').
+ */
+export interface Grant {
+  src: string;
+  label: string;
+  ab?: Partial<Record<Ab, number>>;
+  skills?: string[];
+  expertise?: string[];
+  saves?: Ab[];
+  armor?: string[];
+  weapons?: string[];
+  tools?: string[];
+  languages?: string[];
+}
 
 export interface Sheet {
   v: 1;
@@ -64,6 +83,9 @@ export interface Sheet {
   slotsUsed: number[];
   pactUsed: number;
   features: Feature[];
+  grants: Grant[];
+  /** Class resources spent (rages, ki, channel divinity…), by resource key. */
+  resUsed: Record<string, number>;
   profs: { armor: string; weapons: string; tools: string; languages: string };
   inventory: Item[];
   money: { cp: number; sp: number; ep: number; gp: number; pp: number };
@@ -114,6 +136,7 @@ export function normalize(raw: any): Sheet {
     classes: arr(r.classes).map((x: any) => ({
       slug: s(x?.slug), name: s(x?.name), levels: Math.max(0, Math.min(20, Math.trunc(n(x?.levels, 1)))), subclass: s(x?.subclass),
       hitDie: [6, 8, 10, 12].includes(n(x?.hitDie)) ? n(x?.hitDie) : 8, caster: caster(x?.caster), castAbility: ab(x?.castAbility),
+      hp: arr(x?.hp).slice(0, 20).map((v: unknown) => Math.max(0, Math.min(12, Math.trunc(n(v))))),
     })),
     abilities: abil,
     saves,
@@ -138,6 +161,8 @@ export function normalize(raw: any): Sheet {
     slotsUsed: Array.from({ length: 9 }, (_, i) => Math.max(0, n(r.slotsUsed?.[i]))),
     pactUsed: Math.max(0, n(r.pactUsed)),
     features: arr(r.features).map((x: any) => ({ name: s(x?.name), source: s(x?.source), text: s(x?.text), uses: s(x?.uses) })),
+    grants: arr(r.grants).filter((g: any) => g && typeof g === 'object' && g.src).map(normGrant),
+    resUsed: Object.fromEntries(Object.entries(r.resUsed && typeof r.resUsed === 'object' ? r.resUsed : {}).map(([k, v]) => [k, Math.max(0, n(v))])),
     profs: { armor: s(r.profs?.armor), weapons: s(r.profs?.weapons), tools: s(r.profs?.tools), languages: s(r.profs?.languages) },
     inventory: arr(r.inventory).map((x: any) => ({
       name: s(x?.name), slug: s(x?.slug), kind: ['armor', 'shield', 'weapon', 'gear', 'magic'].includes(x?.kind) ? x.kind : 'gear',
@@ -149,6 +174,23 @@ export function normalize(raw: any): Sheet {
       backstory: s(r.story?.backstory), notes: s(r.story?.notes),
     },
   };
+}
+
+function normGrant(g: any): Grant {
+  const list = (v: unknown) => (Array.isArray(v) ? v.map(s).filter(Boolean) : undefined);
+  const out: Grant = { src: s(g.src), label: s(g.label) };
+  if (g.ab && typeof g.ab === 'object') {
+    const ab: Partial<Record<Ab, number>> = {};
+    for (const a of ABILITIES) if (n(g.ab[a])) ab[a] = n(g.ab[a]);
+    out.ab = ab;
+  }
+  for (const k of ['skills', 'expertise', 'armor', 'weapons', 'tools', 'languages'] as const) {
+    const v = list(g[k]);
+    if (v?.length) out[k] = v;
+  }
+  const sv = list(g.saves)?.filter((a) => (ABILITIES as readonly string[]).includes(a)) as Ab[] | undefined;
+  if (sv?.length) out.saves = sv;
+  return out;
 }
 
 // ---------------------------------------------------------------------------------------------- rules
@@ -249,6 +291,8 @@ export interface Derived {
   carry: { weight: number; capacity: number; push: number };
   xpNext: number | null;
   notes: string[];
+  /** What choices gave: per skill/save the sources, and the proficiency lists. */
+  granted: Granted;
 }
 
 export const signed = (x: number) => (x >= 0 ? `+${x}` : `${x}`);
@@ -259,17 +303,18 @@ export function derive(sh: Sheet): Derived {
   const pb = profBonus(level || 1);
   const scores = {} as Record<Ab, number>;
   const mods = {} as Record<Ab, number>;
+  const g = granted(sh);
   for (const a of ABILITIES) {
-    scores[a] = sh.abilities[a].base + sh.abilities[a].bonus;
+    scores[a] = sh.abilities[a].base + sh.abilities[a].bonus + g.ab[a];
     mods[a] = mod(scores[a]);
   }
   const saves = {} as Record<Ab, number>;
-  for (const a of ABILITIES) saves[a] = mods[a] + (sh.saves[a] ? pb : 0) + sh.saveMisc;
+  for (const a of ABILITIES) saves[a] = mods[a] + (sh.saves[a] || g.saves[a] ? pb : 0) + sh.saveMisc;
 
   const half = Math.floor(pb / 2);
   const skills: Record<string, number> = {};
   for (const [k, , a] of SKILLS) {
-    const p = sh.skills[k];
+    const p = Math.max(sh.skills[k], g.skills[k] ? (g.skills[k].expert ? 2 : 1) : 0);
     skills[k] = mods[a] + (p === 2 ? pb * 2 : p === 1 ? pb : sh.joat ? half : 0) + (sh.skillMisc[k] ?? 0);
   }
   const passive = { perception: 10 + skills.perception, investigation: 10 + skills.investigation, insight: 10 + skills.insight };
@@ -311,7 +356,7 @@ export function derive(sh: Sheet): Derived {
   // Hit points: the first class's die in full at level 1, the average after that.
   let hpAuto = 0;
   sh.classes.forEach((c, ci) => {
-    for (let l = 1; l <= c.levels; l++) hpAuto += ci === 0 && l === 1 ? c.hitDie : avgDie(c.hitDie);
+    for (let l = 1; l <= c.levels; l++) hpAuto += ci === 0 && l === 1 ? c.hitDie : c.hp[l - 1] > 0 ? Math.min(c.hp[l - 1], c.hitDie) : avgDie(c.hitDie);
   });
   hpAuto += (mods.con + sh.combat.hpPerLevel) * level;
   const hpMax = sh.combat.hpMaxOverride ?? Math.max(level ? level : 0, hpAuto);
@@ -350,7 +395,7 @@ export function derive(sh: Sheet): Derived {
   return {
     level, pb, scores, mods, saves, skills, passive, init, ac: { total, from }, hpMax, hitDice, attacks, casting,
     slots: sl.slots, casterLevel: sl.casterLevel, multiclassSlots: sl.multiclass, pact,
-    carry: { weight: Math.round(weight * 100) / 100, capacity, push: capacity * 2 }, xpNext, notes,
+    carry: { weight: Math.round(weight * 100) / 100, capacity, push: capacity * 2 }, xpNext, notes, granted: g,
   };
 }
 
@@ -361,6 +406,7 @@ export function classFromCodex(c: { slug: string; name: string; hit_die?: number
     slug: c.slug, name: c.name, levels, subclass: '', hitDie: c.hit_die ?? 8,
     caster: (['full', 'half', 'third', 'pact'].includes(c.spellcasting ?? '') ? c.spellcasting : 'none') as Caster,
     castAbility: ((ABILITIES as readonly string[]).includes(ab) ? ab : '') as Ab | '',
+    hp: [],
   };
 }
 
@@ -383,4 +429,377 @@ export function itemFromCodex(e: { slug: string; name: string; category?: string
     damage: dice ?? '', type: type.join(' '), addMod: true, notes: props,
   };
   return { item, attack };
+}
+
+// ============================================================================ building the character
+// Level-up, species, background and feats taken from the Codex. Each choice is stored as a Grant (what
+// it gave) plus the features it added, so taking a level back removes exactly what that level gave.
+
+export interface Granted {
+  ab: Record<Ab, number>;
+  saves: Record<Ab, string>;
+  skills: Record<string, { from: string; expert: boolean }>;
+  profs: { armor: string[]; weapons: string[]; tools: string[]; languages: string[] };
+}
+
+/** Everything the sheet's grants add up to. */
+export function granted(sh: Sheet): Granted {
+  const ab = Object.fromEntries(ABILITIES.map((a) => [a, 0])) as Record<Ab, number>;
+  const saves = {} as Record<Ab, string>;
+  const skills: Granted['skills'] = {};
+  const profs: Granted['profs'] = { armor: [], weapons: [], tools: [], languages: [] };
+  const addTo = (list: string[], v: string[] | undefined) => {
+    for (const x of v ?? []) if (!list.some((y) => y.toLowerCase() === x.toLowerCase())) list.push(x);
+  };
+  for (const g of sh.grants) {
+    for (const a of ABILITIES) ab[a] += g.ab?.[a] ?? 0;
+    for (const a of g.saves ?? []) saves[a] ??= g.label;
+    for (const k of g.skills ?? []) skills[k] ??= { from: g.label, expert: false };
+    for (const k of g.expertise ?? []) skills[k] = { from: g.label, expert: true };
+    addTo(profs.armor, g.armor);
+    addTo(profs.weapons, g.weapons);
+    addTo(profs.tools, g.tools);
+    addTo(profs.languages, g.languages);
+  }
+  return { ab, saves, skills, profs };
+}
+
+/** The Codex's class record as the sheet rules file carries it. */
+export interface RClass {
+  slug: string; name: string; rs: string; hit_die: number; spellcasting: string; casting_ability: string | null; saves: string[];
+  subclass_level: number | null;
+  features: { l: number; n: string; t: string }[];
+  levels?: { c: number | null; k: number | null; p: number | null; x: Record<string, unknown> }[];
+  build?: {
+    profs: string[]; skills: { n: number; from: string[] } | null; other: string[];
+    mc: { req: [string, number][]; any: boolean; profs: string[]; skills: { n: number; from: string[] } | null };
+  };
+}
+export interface RSub { slug: string; name: string; cls: string; features: { l: number; n: string; t: string }[] }
+
+const ASI = /^ability score improvement$/i;
+const BOON = /^epic boon$/i;
+const SUBCLASS_PLACEHOLDER = / subclass$|^(primal path|bard college|divine domain|druid circle|martial archetype|monastic tradition|sacred oath|ranger archetype|roguish archetype|sorcerous origin|otherworldly patron|arcane tradition|artificer specialist)$/i;
+
+/** Splits proficiency names into armour, weapons and tools. */
+export function sortProfs(list: string[]): Pick<Grant, 'armor' | 'weapons' | 'tools'> {
+  const armor = list.filter((p) => /armor|shields?$/i.test(p));
+  const tools = list.filter((p) => !armor.includes(p) && /tools?|kit|supplies|instrument|set\b/i.test(p));
+  const weapons = list.filter((p) => !armor.includes(p) && !tools.includes(p));
+  return { armor, weapons, tools };
+}
+const skillKeys = (names: string[]) => names.map((x) => SKILL_BY_NAME[x.trim().toLowerCase()]).filter(Boolean);
+
+export interface LevelUp {
+  cls: RClass;
+  /** The class level this would reach. */
+  level: number;
+  /** No class yet: this is the character's first level. */
+  first: boolean;
+  /** Taking a new class next to another one. */
+  multiclass: boolean;
+  /** Unmet multiclass prerequisites (empty when fine). */
+  problems: string[];
+  features: { n: string; t: string; sub: boolean }[];
+  /** Features that offer a choice ("Fighting Style: Archery", "…: Defense"): pick one of each. */
+  options: { parent: string; list: { n: string; t: string }[] }[];
+  /** This level picks the subclass. */
+  pickSubclass: boolean;
+  /** This level gives an Ability Score Improvement (or a feat instead). */
+  asi: boolean;
+  /** This level gives an Epic Boon feat (2024, level 19). */
+  boon: boolean;
+  skills: { n: number; from: string[] } | null;
+  profs: string[];
+  other: string[];
+  saves: Ab[];
+  hitDie: number;
+}
+
+/** What taking one more level of `cls` gives this character. */
+export function planLevel(sh: Sheet, cls: RClass, subs: RSub[], scores?: Record<Ab, number>): LevelUp {
+  const have = sh.classes.find((c) => c.slug === cls.slug);
+  const level = (have?.levels ?? 0) + 1;
+  const total = sh.classes.reduce((t, c) => t + c.levels, 0);
+  const first = total === 0;
+  const multiclass = !have && !first;
+  const b = cls.build;
+  const problems: string[] = [];
+  if (multiclass) {
+    const sc = scores ?? derive(sh).scores;
+    const need = (c: { name: string; req: [string, number][]; any: boolean }) => {
+      const miss = c.req.filter(([a, m]) => (sc[a as Ab] ?? 0) < m);
+      if (c.req.length && (c.any ? miss.length === c.req.length : miss.length > 0))
+        problems.push(`${c.name} needs ${c.req.map(([a, m]) => `${a.toUpperCase()} ${m}`).join(c.any ? ' or ' : ' and ')}`);
+    };
+    if (b) need({ name: cls.name, ...b.mc });
+    if (level > 20 || total >= 20) problems.push('Already level 20');
+  }
+  if (total >= 20) problems.push('Already level 20');
+  const sub = have?.subclass ? subs.find((x) => x.cls === cls.slug && x.name.toLowerCase() === have.subclass.toLowerCase()) : null;
+  const own = cls.features.filter((f) => f.l === level);
+  const subOwn = (sub?.features ?? []).filter((f) => f.l === level);
+  const { plain: ownPlain, options: o1 } = splitOptions(own);
+  const { plain: subPlain, options: o2 } = splitOptions(subOwn);
+  const features = [
+    ...ownPlain.filter((f) => !ASI.test(f.n) && !BOON.test(f.n)).map((f) => ({ n: f.n, t: f.t, sub: false })),
+    ...subPlain.map((f) => ({ n: f.n, t: f.t, sub: true })),
+  ];
+  const options = [...o1, ...o2];
+  const pickSubclass = !have?.subclass && (cls.subclass_level ? level >= cls.subclass_level : own.some((f) => SUBCLASS_PLACEHOLDER.test(f.n)));
+  return {
+    cls, level, first, multiclass, problems: [...new Set(problems)], features, options, pickSubclass,
+    asi: own.some((f) => ASI.test(f.n)),
+    boon: own.some((f) => BOON.test(f.n)),
+    skills: level !== 1 ? null : first ? b?.skills ?? null : b?.mc.skills ?? null,
+    profs: level !== 1 ? [] : first ? b?.profs ?? [] : b?.mc.profs ?? [],
+    other: level === 1 && first ? b?.other ?? [] : [],
+    saves: level === 1 && first ? (cls.saves ?? []).map(abOfName).filter((a): a is Ab => !!a) : [],
+    hitDie: cls.hit_die || 8,
+  };
+}
+
+/**
+ * Splits a level's features into plain ones and choices: "Fighting Style: Archery" next to "Fighting Style"
+ * is one option of a choice. A lone "Spellcasting: Wizard" is not a choice and stays a feature.
+ */
+export function splitOptions<T extends { n: string; t: string }>(fs: T[]): { plain: T[]; options: { parent: string; list: T[] }[] } {
+  const options: { parent: string; list: T[] }[] = [];
+  const taken = new Set<T>();
+  for (const p of fs) {
+    const list = fs.filter((f) => f !== p && f.n.startsWith(`${p.n}: `));
+    if (list.length < 2) continue;
+    options.push({ parent: p.n, list });
+    list.forEach((f) => taken.add(f));
+  }
+  return { plain: fs.filter((f) => !taken.has(f)), options };
+}
+
+export interface LevelChoices {
+  /** Rolled hit points for this level (ignored at character level 1, which takes the full die); 0 = average. */
+  hp?: number;
+  subclass?: RSub | null;
+  /** Ability Score Improvement: the increases chosen (total 2). */
+  asi?: Partial<Record<Ab, number>>;
+  /** A feat instead of the ASI (or the Epic Boon). */
+  feat?: { name: string; slug: string; t: string; ab?: Partial<Record<Ab, number>> } | null;
+  skills?: string[];
+  /** The option picked for each choice, by its parent feature's name. */
+  options?: Record<string, string>;
+}
+
+const srcOf = (slug: string, level: number) => `class:${slug}:${level}`;
+
+/** Adds the level to the sheet. Current hit points go up by what the maximum went up by. */
+export function applyLevel(sh: Sheet, p: LevelUp, ch: LevelChoices = {}): void {
+  const before = derive(sh).hpMax;
+  let c = sh.classes.find((x) => x.slug === p.cls.slug);
+  if (!c) {
+    c = classFromCodex(p.cls, 0);
+    sh.classes.push(c);
+  }
+  c.levels = p.level;
+  c.hp = c.hp.slice(0, p.level - 1);
+  while (c.hp.length < p.level - 1) c.hp.push(0);
+  c.hp.push(Math.max(0, Math.min(c.hitDie, Math.trunc(ch.hp ?? 0))));
+  const src = srcOf(p.cls.slug, p.level);
+  const label = `${p.cls.name} ${p.level}`;
+  const g: Grant = { src, label };
+  if (p.saves.length) g.saves = p.saves;
+  const sp = sortProfs(p.profs);
+  if (sp.armor?.length) g.armor = sp.armor;
+  if (sp.weapons?.length) g.weapons = sp.weapons;
+  if (sp.tools?.length) g.tools = sp.tools;
+  const sk = skillKeys(ch.skills ?? []).slice(0, p.skills?.n ?? 0);
+  if (sk.length) g.skills = sk;
+  if (g.saves || g.armor || g.weapons || g.tools || g.skills) sh.grants.push(g);
+  if (ch.subclass && p.pickSubclass) {
+    c.subclass = ch.subclass.name;
+    sh.grants.push({ src: `${src}:subclass`, label: ch.subclass.name });
+    for (const f of ch.subclass.features.filter((f) => f.l <= p.level)) addFeat(sh, f.n, `${ch.subclass.name} ${f.l}`, f.t);
+  }
+  for (const f of p.features) if (!f.sub) addFeat(sh, f.n, label, f.t);
+  for (const f of p.features) if (f.sub) addFeat(sh, f.n, `${c.subclass} ${p.level}`, f.t);
+  for (const o of p.options) {
+    const pick = o.list.find((f) => f.n === ch.options?.[o.parent]);
+    const isSub = !p.cls.features.some((f) => f.n === o.parent && f.l === p.level);
+    if (pick) addFeat(sh, pick.n, isSub ? `${c.subclass} ${p.level}` : label, pick.t);
+  }
+  if ((p.asi || p.boon) && ch.feat) {
+    const fs: Grant = { src: `${src}:feat`, label: `${ch.feat.name} (${label})` };
+    if (ch.feat.ab && Object.keys(ch.feat.ab).length) fs.ab = ch.feat.ab;
+    sh.grants.push(fs);
+    addFeat(sh, ch.feat.name, `Feat, ${label}`, ch.feat.t);
+  } else if (p.asi && ch.asi && Object.values(ch.asi).some((v) => v)) {
+    sh.grants.push({ src: `${src}:asi`, label: `Ability Score Improvement (${label})`, ab: ch.asi });
+  }
+  const after = derive(sh).hpMax;
+  if (sh.combat.hpMaxOverride === null) sh.combat.hp = Math.max(0, Math.min(after, sh.combat.hp + (after - before)));
+}
+
+function addFeat(sh: Sheet, name: string, source: string, text: string) {
+  if (sh.features.some((f) => f.name.toLowerCase() === name.toLowerCase() && f.source === source)) return;
+  sh.features.push({ name, source, text, uses: '' });
+}
+
+/** Takes back the class's highest level: its grants, the features it added, its hit points. */
+export function removeLevel(sh: Sheet, index: number): void {
+  const c = sh.classes[index];
+  if (!c) return;
+  const L = c.levels;
+  const before = derive(sh).hpMax;
+  const src = c.slug ? srcOf(c.slug, L) : '';
+  // The subclass goes too when it was chosen at this level.
+  const subHere = !!src && sh.grants.some((g) => g.src === `${src}:subclass`);
+  if (src) sh.grants = sh.grants.filter((g) => g.src !== src && !g.src.startsWith(`${src}:`));
+  const tags = new Set([`${c.name} ${L}`, `Feat, ${c.name} ${L}`, c.subclass ? `${c.subclass} ${L}` : '']);
+  sh.features = sh.features.filter((f) => !tags.has(f.source));
+  if (subHere && c.subclass) {
+    const sub = c.subclass;
+    sh.features = sh.features.filter((f) => !(f.source.startsWith(`${sub} `) && /^\d+$/.test(f.source.slice(sub.length + 1))));
+    c.subclass = '';
+  }
+  c.levels = L - 1;
+  c.hp = c.hp.slice(0, c.levels);
+  if (c.levels < 1) sh.classes.splice(index, 1);
+  const after = derive(sh).hpMax;
+  if (sh.combat.hpMaxOverride === null) sh.combat.hp = Math.max(0, Math.min(after, sh.combat.hp - (before - after)));
+}
+
+/** "Increase your Strength or Dexterity score by 1, to a maximum of 20." -> the choice it offers. */
+export function featAbility(text: string): { n: number; from: Ab[]; max: number; asi: boolean } | null {
+  const t = text.replace(/\s+/g, ' ');
+  if (/increase one ability score of your choice by 2, or (increase )?two ability scores of your choice by 1/i.test(t)) return { n: 2, from: [...ABILITIES], max: 20, asi: true };
+  const m = /increase (?:your|one) ([^.]*?)(?:score)?s? (?:of your choice )?by (\d)(?:, to a maximum of (\d+))?/i.exec(t);
+  if (!m) return null;
+  const words = m[1];
+  const from = /ability score of your choice|one ability score/i.test(m[0]) ? [...ABILITIES] : ABILITIES.filter((a) => new RegExp(AB_NAME[a], 'i').test(words));
+  if (!from.length) return null;
+  return { n: Number(m[2]), from, max: Number(m[3] ?? 20), asi: false };
+}
+
+/** Prerequisites the sheet does not meet ("Level 4+, Strength or Dexterity 13+"); unknown parts are ignored. */
+export function prereqProblems(sh: Sheet, text: string | null | undefined, scores?: Record<Ab, number>): string[] {
+  if (!text) return [];
+  const sc = scores ?? derive(sh).scores;
+  const level = sh.classes.reduce((t, c) => t + c.levels, 0);
+  const out: string[] = [];
+  for (const part of text.split(/[,;]\s*/)) {
+    const lv = /level (\d+)/i.exec(part);
+    if (lv && level < Number(lv[1])) out.push(`Needs character level ${lv[1]}`);
+    const ab = /((?:str|dex|con|int|wis|cha)\w*(?:\s+or\s+(?:str|dex|con|int|wis|cha)\w*)*)\s+(\d+)/i.exec(part);
+    if (ab) {
+      const opts = ab[1].split(/\s+or\s+/i).map((w) => w.slice(0, 3).toLowerCase() as Ab).filter((a) => a in sc);
+      if (opts.length && !opts.some((a) => sc[a] >= Number(ab[2]))) out.push(`Needs ${ab[1]} ${ab[2]}`);
+    }
+    if (/spellcasting|pact magic/i.test(part) && !sh.classes.some((c) => casterOf(c) !== 'none')) out.push('Needs the Spellcasting or Pact Magic feature');
+  }
+  return out;
+}
+
+/** Species ability bonuses ("Dex +2", "any +1") -> the fixed ones and the free choices. */
+export function speciesBonuses(list: string[] | null | undefined): { fixed: Partial<Record<Ab, number>>; any: number[] } {
+  const fixed: Partial<Record<Ab, number>> = {};
+  const any: number[] = [];
+  for (const b of list ?? []) {
+    const m = /^(\w+)\s*\+(\d)/.exec(b.trim());
+    if (!m) continue;
+    const a = m[1].slice(0, 3).toLowerCase();
+    if (a === 'any') any.push(Number(m[2]));
+    else if ((ABILITIES as readonly string[]).includes(a)) fixed[a as Ab] = (fixed[a as Ab] ?? 0) + Number(m[2]);
+  }
+  return { fixed, any };
+}
+
+/** Replaces the grant of one source (species, background, a feat). */
+export function setGrant(sh: Sheet, g: Grant): void {
+  sh.grants = sh.grants.filter((x) => x.src !== g.src);
+  sh.grants.push(g);
+}
+
+// ---------------------------------------------------------------------------- spells known / prepared
+
+export interface SpellLimit { cls: string; cantrips: number | null; leveled: number | null; mode: 'prepared' | 'known' | 'spellbook'; haveCantrips: number; haveLeveled: number }
+
+/** Cantrips and spells each casting class may have, from its table (2014 prepared casters: ability + level). */
+export function spellLimits(sh: Sheet, classes: RClass[]): SpellLimit[] {
+  const d = derive(sh);
+  return sh.classes
+    .filter((c) => c.levels > 0 && casterOf(c) !== 'none')
+    .map((c) => {
+      const r = classes.find((x) => x.slug === c.slug);
+      const row = r?.levels?.[c.levels - 1];
+      const b = baseSlug(c);
+      const ab = castAbilityOf(c);
+      const m = ab ? d.mods[ab] : 0;
+      let leveled: number | null = row?.p ?? row?.k ?? null;
+      let mode: SpellLimit['mode'] = row?.p != null ? 'prepared' : 'known';
+      const is2014 = !c.slug.endsWith('-2024');
+      if (is2014 && ['cleric', 'druid', 'wizard'].includes(b)) (leveled = Math.max(1, m + c.levels)), (mode = 'prepared');
+      if (is2014 && ['paladin', 'artificer'].includes(b)) (leveled = c.levels < (b === 'paladin' ? 2 : 1) ? 0 : Math.max(1, m + Math.floor(c.levels / 2))), (mode = 'prepared');
+      if (casterOf(c) === 'third' && !r) leveled = null;
+      const mine = sh.spells.filter((s) => s.cls === c.name);
+      const lv = mine.filter((s) => s.level > 0);
+      const counted = mode === 'prepared' && b === 'wizard' ? lv.filter((s) => s.prepared) : mode === 'prepared' && !['cleric', 'druid', 'paladin', 'artificer'].includes(b) ? lv : mode === 'prepared' ? lv.filter((s) => s.prepared) : lv;
+      return { cls: c.name, cantrips: row?.c ?? null, leveled, mode: b === 'wizard' ? 'spellbook' : mode, haveCantrips: mine.length - lv.length, haveLeveled: counted.length };
+    });
+}
+
+// ---------------------------------------------------------------------------- class resources
+
+export interface Resource { key: string; label: string; value: string; max: number; used: number; rest: 'short' | 'long' | '' }
+
+const RES: Record<string, [label: string, kind: 'uses' | 'die' | 'plus' | 'ft' | 'n', rest?: 'short' | 'long']> = {
+  rage_count: ['Rage', 'uses', 'long'], rage_damage_bonus: ['Rage damage', 'plus'], brutal_critical_dice: ['Brutal Critical dice', 'n'],
+  bardic_inspiration_die: ['Bardic Inspiration die', 'die'], song_of_rest_die: ['Song of Rest die', 'die'],
+  channel_divinity_charges: ['Channel Divinity', 'uses', 'short'], destroy_undead_cr: ['Destroy Undead CR', 'n'],
+  wild_shape_uses: ['Wild Shape', 'uses', 'short'], wild_shape_max_cr: ['Wild Shape max CR', 'n'],
+  action_surges: ['Action Surge', 'uses', 'short'], indomitable_uses: ['Indomitable', 'uses', 'long'], second_wind_uses: ['Second Wind', 'uses', 'short'],
+  extra_attacks: ['Extra attacks', 'n'], weapon_mastery: ['Weapon Mastery', 'n'],
+  ki_points: ['Ki points', 'uses', 'short'], focus_points: ['Focus Points', 'uses', 'short'], martial_arts: ['Martial Arts die', 'die'], martial_arts_die: ['Martial Arts die', 'die'],
+  unarmored_movement: ['Unarmored Movement', 'ft'], unarmored_movement_bonus: ['Unarmored Movement', 'ft'], aura_range: ['Aura range', 'ft'],
+  sneak_attack: ['Sneak Attack', 'die'], sorcery_points: ['Sorcery Points', 'uses', 'long'], metamagic_known: ['Metamagic options', 'n'],
+  invocations_known: ['Eldritch Invocations', 'n'], eldritch_invocations: ['Eldritch Invocations', 'n'], arcane_recovery_levels: ['Arcane Recovery (slot levels)', 'n'],
+  'Infusions Known': ['Infusions known', 'n'], 'Infused Items': ['Infused items', 'n'],
+};
+
+/** The class table's own columns at the character's levels (rages, ki, sneak attack…), with uses to track. */
+export function resources(sh: Sheet, classes: RClass[]): Resource[] {
+  const out: Resource[] = [];
+  for (const c of sh.classes) {
+    const r = classes.find((x) => x.slug === c.slug);
+    const x = r?.levels?.[c.levels - 1]?.x ?? {};
+    const arc = [6, 7, 8, 9].filter((l) => Number(x[`mystic_arcanum_level_${l}`]) > 0);
+    for (const [k, v] of Object.entries(x)) {
+      const def = RES[k];
+      if (!def) continue;
+      const [label, kind, rest] = def;
+      let value = '';
+      let max = 0;
+      if (kind === 'die') {
+        if (v && typeof v === 'object') value = `${(v as any).dice_count}d${(v as any).dice_value}`;
+        else if (Number(v) > 0) value = `d${v}`;
+      } else {
+        const num = Number(v);
+        if (!Number.isFinite(num) || num <= 0) continue;
+        if (kind === 'uses') (max = num), (value = String(num));
+        else value = kind === 'plus' ? `+${num}` : kind === 'ft' ? `+${num} ft` : String(num);
+      }
+      if (!value) continue;
+      const key = `${c.slug || c.name}:${k}`;
+      if (out.some((o) => o.key === key || (o.label === label && o.value === value))) continue;
+      // 2024 rules: Channel Divinity, Wild Shape and Second Wind give back one use on a short rest; the sheet resets them on a long rest.
+      const r2024 = c.slug.endsWith('-2024');
+      const rr = rest === 'short' && r2024 && ['channel_divinity_charges', 'wild_shape_uses', 'second_wind_uses'].includes(k) ? 'long' : rest ?? '';
+      out.push({ key, label: `${label} (${c.name})`, value, max, used: Math.min(max, sh.resUsed[key] ?? 0), rest: rr as Resource['rest'] });
+    }
+    if (arc.length) out.push({ key: `${c.slug}:arcanum`, label: `Mystic Arcanum (${c.name})`, value: arc.map((l) => `${ord(l)}`).join(', '), max: 0, used: 0, rest: '' });
+  }
+  return out;
+}
+const ord = (n: number) => `${n}${n === 1 ? 'st' : n === 2 ? 'nd' : n === 3 ? 'rd' : 'th'}`;
+
+/** A rest resets the resources it covers (a long rest covers all of them). */
+export function restResources(sh: Sheet, res: Resource[], kind: 'short' | 'long'): void {
+  for (const r of res) if (kind === 'long' || r.rest === 'short') delete sh.resUsed[r.key];
 }

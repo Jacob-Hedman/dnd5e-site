@@ -3,9 +3,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   normalize, newSheet, derive, mod, profBonus, spellSlots, pactMagic, parseAc, classFromCodex, itemFromCodex, type ClassEntry,
+  planLevel, applyLevel, removeLevel, splitOptions, featAbility, prereqProblems, speciesBonuses, spellLimits, resources, restResources, type RClass, type RSub,
 } from '../src/lib/sheet5e.ts';
 
-const cls = (p: Partial<ClassEntry>): ClassEntry => ({ slug: '', name: 'X', levels: 1, subclass: '', hitDie: 8, caster: 'none', castAbility: '', ...p });
+const cls = (p: Partial<ClassEntry>): ClassEntry => ({ slug: '', name: 'X', levels: 1, subclass: '', hitDie: 8, caster: 'none', castAbility: '', hp: [], ...p });
 const sheet = (p: any) => normalize({ ruleset: '2014', ...p });
 
 test('ability modifiers', () => {
@@ -186,4 +187,110 @@ test('from the Codex', () => {
   assert.equal(a.item.kind, 'armor');
   assert.equal(a.item.equipped, true);
   assert.equal(a.attack, null);
+});
+
+// ---- building
+const fighter: RClass = {
+  slug: 'fighter', name: 'Fighter', rs: '2014', hit_die: 10, spellcasting: 'none', casting_ability: null, saves: ['Strength', 'Constitution'], subclass_level: 3,
+  features: [
+    { l: 1, n: 'Fighting Style', t: '' }, { l: 1, n: 'Second Wind', t: '' }, { l: 2, n: 'Action Surge', t: '' },
+    { l: 3, n: 'Martial Archetype', t: '' }, { l: 4, n: 'Ability Score Improvement', t: '' },
+  ],
+  levels: Array.from({ length: 20 }, (_, i) => ({ c: null, k: null, p: null, x: { action_surges: i >= 1 ? 1 : 0, extra_attacks: i >= 4 ? 1 : 0 } })),
+  build: { profs: ['All armor', 'Shields', 'Simple Weapons', 'Martial Weapons'], skills: { n: 2, from: ['Athletics', 'Perception', 'Survival'] }, other: [], mc: { req: [['str', 13], ['dex', 13]], any: true, profs: ['Light Armor', 'Shields'], skills: null } },
+};
+const wizard: RClass = {
+  slug: 'wizard', name: 'Wizard', rs: '2014', hit_die: 6, spellcasting: 'full', casting_ability: 'Intelligence', saves: ['Intelligence', 'Wisdom'], subclass_level: 2,
+  features: [{ l: 1, n: 'Spellcasting', t: '' }, { l: 1, n: 'Arcane Recovery', t: '' }],
+  levels: Array.from({ length: 20 }, () => ({ c: 3, k: null, p: null, x: {} })),
+  build: { profs: ['Daggers'], skills: { n: 2, from: ['Arcana', 'History'] }, other: [], mc: { req: [['int', 13]], any: false, profs: [], skills: null } },
+};
+const subs: RSub[] = [{ slug: 'champion', name: 'Champion', cls: 'fighter', features: [{ l: 3, n: 'Improved Critical', t: '' }, { l: 7, n: 'Remarkable Athlete', t: '' }] }];
+
+test('level up: first level, subclass, ASI, multiclass, and back down', () => {
+  const s = sheet({ abilities: { str: { base: 15 }, con: { base: 14 }, int: { base: 12 } } });
+  const p1 = planLevel(s, fighter, subs);
+  assert.equal(p1.first, true);
+  assert.deepEqual(p1.saves, ['str', 'con']);
+  applyLevel(s, p1, { skills: ['Athletics', 'Perception', 'Survival'] });
+  let d = derive(s);
+  assert.equal(d.hpMax, 12); // 10 + Con 2
+  assert.equal(s.combat.hp, 12);
+  assert.equal(d.saves.str, 2 + 2);
+  assert.equal(d.skills.athletics, 2 + 2);
+  assert.equal(d.skills.survival, 0); // only two skills taken
+  assert.ok(d.granted.profs.armor.includes('All armor'));
+  assert.deepEqual(s.features.map((f) => f.name), ['Fighting Style', 'Second Wind']);
+  applyLevel(s, planLevel(s, fighter, subs), { hp: 9 });
+  assert.equal(derive(s).hpMax, 12 + 9 + 2);
+  const p3 = planLevel(s, fighter, subs);
+  assert.equal(p3.pickSubclass, true);
+  applyLevel(s, p3, { subclass: subs[0] });
+  assert.equal(s.classes[0].subclass, 'Champion');
+  assert.ok(s.features.some((f) => f.name === 'Improved Critical' && f.source === 'Champion 3'));
+  const p4 = planLevel(s, fighter, subs);
+  assert.equal(p4.asi, true);
+  applyLevel(s, p4, { asi: { str: 1, con: 1 } });
+  d = derive(s);
+  assert.equal(d.scores.str, 16);
+  assert.equal(d.scores.con, 15);
+  // Multiclass into wizard: INT 12 is too low.
+  const pw = planLevel(s, wizard, []);
+  assert.equal(pw.multiclass, true);
+  assert.deepEqual(pw.problems, ['Wizard needs INT 13']);
+  assert.deepEqual(pw.saves, []); // no saves from a second class
+  // Back down to level 2: subclass, ASI and level-3/4 features go.
+  removeLevel(s, 0);
+  removeLevel(s, 0);
+  d = derive(s);
+  assert.equal(s.classes[0].levels, 2);
+  assert.equal(s.classes[0].subclass, '');
+  assert.equal(d.scores.str, 15);
+  assert.ok(!s.features.some((f) => f.source === 'Champion 3'));
+  assert.equal(d.hpMax, 23);
+  assert.ok(s.combat.hp <= d.hpMax);
+  removeLevel(s, 0);
+  removeLevel(s, 0);
+  assert.equal(s.classes.length, 0);
+  assert.equal(s.grants.length, 0);
+  assert.equal(s.features.length, 0);
+});
+
+test('feat ability text, prerequisites, species bonuses', () => {
+  assert.deepEqual(featAbility('Increase your Strength or Dexterity score by 1, to a maximum of 20.'), { n: 1, from: ['str', 'dex'], max: 20, asi: false });
+  assert.equal(featAbility('Increase one ability score of your choice by 1, to a maximum of 30.')?.from.length, 6);
+  assert.equal(featAbility('Increase one ability score of your choice by 2, or increase two ability scores of your choice by 1.')?.asi, true);
+  assert.equal(featAbility('You gain proficiency in a skill.'), null);
+  const s = sheet({ abilities: { dex: { base: 12 } }, classes: [cls({ levels: 3 })] });
+  assert.deepEqual(prereqProblems(s, 'Level 4+, Strength or Dexterity 13+'), ['Needs character level 4', 'Needs Strength or Dexterity 13']);
+  assert.deepEqual(prereqProblems(s, 'Fighting Style feature'), []);
+  assert.deepEqual(prereqProblems(s, 'Level 19+, Spellcasting feature'), ['Needs character level 19', 'Needs the Spellcasting or Pact Magic feature']);
+  assert.deepEqual(speciesBonuses(['Dex +2', 'Wis +1']), { fixed: { dex: 2, wis: 1 }, any: [] });
+  assert.deepEqual(speciesBonuses(['any +2', 'any +1']), { fixed: {}, any: [2, 1] });
+});
+
+test('spell limits and class resources', () => {
+  const s = sheet({
+    abilities: { int: { base: 16 } },
+    classes: [cls({ slug: 'wizard', name: 'Wizard', levels: 3, caster: 'full', castAbility: 'int', hitDie: 6 }), cls({ slug: 'fighter', name: 'Fighter', levels: 2, hitDie: 10 })],
+    spells: [{ name: 'Fire Bolt', level: 0, cls: 'Wizard' }, { name: 'Shield', level: 1, cls: 'Wizard', prepared: true }, { name: 'Sleep', level: 1, cls: 'Wizard' }],
+  });
+  const [w] = spellLimits(s, [wizard, fighter]);
+  assert.equal(w.cantrips, 3);
+  assert.equal(w.leveled, 6); // Int 3 + 3 levels
+  assert.equal(w.haveCantrips, 1);
+  assert.equal(w.haveLeveled, 1); // prepared only
+  const res = resources(s, [wizard, fighter]);
+  const surge = res.find((r) => r.label.startsWith('Action Surge'))!;
+  assert.equal(surge.max, 1);
+  s.resUsed[surge.key] = 1;
+  restResources(s, res, 'short');
+  assert.equal(s.resUsed[surge.key], undefined);
+});
+
+test('feature choices: Fighting Style options are one choice, a lone sub-feature is not', () => {
+  const f = (n: string) => ({ n, t: '' });
+  const r = splitOptions([f('Fighting Style'), f('Fighting Style: Archery'), f('Fighting Style: Defense'), f('Spellcasting'), f('Spellcasting: Wizard'), f('Second Wind')]);
+  assert.deepEqual(r.plain.map((x) => x.n), ['Fighting Style', 'Spellcasting', 'Spellcasting: Wizard', 'Second Wind']);
+  assert.deepEqual(r.options.map((o) => [o.parent, o.list.length]), [['Fighting Style', 2]]);
 });
