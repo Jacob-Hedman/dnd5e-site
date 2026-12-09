@@ -95,10 +95,10 @@ export function initSheet5e() {
   const tools = (list: string, i: number) =>
     `<span class="s5-rtools s5-edit"><button type="button" class="s5-drag" data-drag="${list}.${i}" aria-label="Drag to move" title="Drag to move${list === 'features' || list === 'talents' ? ', also under another heading' : ''}">⠿</button><button type="button" data-mv="${list}.${i}.-1" aria-label="Move up" title="Move up">↑</button><button type="button" data-mv="${list}.${i}.1" aria-label="Move down" title="Move down">↓</button><button type="button" data-del="${list}" data-i="${i}" aria-label="Remove" title="Remove">×</button></span>`;
   /** Uses as boxes to tick (spell slots, class resources): a ticked box is a spent use; click one to spend or get it back. */
-  const pips = (path: string, max: number, label: string, rest = '') => {
+  const pips = (path: string, max: number, label: string, rest = '', tally = false) => {
     const used = Math.min(max, Number(getAt(sh, path)) || 0);
-    const boxes = Array.from({ length: max }, (_, k) => `<button type="button" class="s5-pip${k < used ? ' is-used' : ''}" data-pip="${path}" data-n="${k}" aria-label="${esc(label)}: ${k < used ? 'spent, click to get it back' : 'click to spend'}" aria-pressed="${k < used}"></button>`).join('');
-    return `<div class="s5-pips"><span class="s5-pips-l">${esc(label)} <b>${max - used}/${max}</b>${rest ? ` <small>${esc(rest)}</small>` : ''}</span><span class="s5-pips-b">${boxes}</span></div>`;
+    const boxes = Array.from({ length: max }, (_, k) => `<button type="button" class="s5-pip${k < used ? ' is-used' : ''}" data-pip="${path}" data-n="${k}" aria-label="${esc(label)}: ${k < used ? (tally ? 'marked, click to clear' : 'spent, click to get it back') : tally ? 'click to mark' : 'click to spend'}" aria-pressed="${k < used}"></button>`).join('');
+    return `<div class="s5-pips"><span class="s5-pips-l">${esc(label)} <b>${tally ? used : max - used}/${max}</b>${rest ? ` <small>${esc(rest)}</small>` : ''}</span><span class="s5-pips-b">${boxes}</span></div>`;
   };
   const area = (path: string, rows = 3) => `<textarea data-f="${path}" data-t="text" rows="${rows}">${esc(getAt(sh, path))}</textarea>`;
   const sel = (path: string, opts: [string, string][]) => {
@@ -112,8 +112,27 @@ export function initSheet5e() {
     Classes: 'build', 'Abilities & skills': 'abilities', Combat: 'combat', Effects: 'effects combat', Attacks: 'combat', Spellcasting: 'spells', 'Spells/Talents': 'spells',
     'Features & traits': 'features', Equipment: 'gear', 'Story & notes': 'story', Identity: 'build story',
   };
-  const sec = (n: string, title: string, body: string, tools = '') =>
-    `<section class="s5-sec" data-tab="${TAB_OF[title] ?? 'all'}"><h2 class="cs-sh"><span class="sn">${n}</span>${esc(title)}${tools}</h2>${body}</section>`;
+  // A short "how this works" for each section: open until the reader presses Got it, then behind the ? button.
+  const HELP: Record<string, string[]> = {
+    Identity: ['Your character’s name, rules (2014 or 2024), race and background.', 'Press <b>Change</b> next to Race or Background to pick one from the Codex: its skills, languages and ability bonuses are added for you.'],
+    Classes: ['Your class and level. <b>+ Class from the Codex</b> adds a class at level 1.', '<b>+1</b> takes the next level: it asks for each choice (subclass, ability increase, feat, spells) and adds the class features for you. <b>−1</b> takes a level back.'],
+    'Abilities & skills': ['The <b>boxed numbers</b> are what you add to a d20. Tap one to roll it.', 'Scores come from Edit mode (the <b>Base</b> column) plus race, background and level-up choices. A spell or item that changes a number for a while goes in an effect: press <b>±</b>.'],
+    Combat: ['Hit points, armour class, initiative and speed. Use <b>Damage</b> and <b>Heal</b> during a fight.', 'Tick a box when you spend a class resource; a rest gives them back (<b>Short rest</b>, <b>Long rest</b>).'],
+    Effects: ['Temporary changes: a spell like Bless, a potion, a mutagen or a condition.', 'Press <b>+ Temporary effect</b>, say what it changes, and the numbers update everywhere until you end it (× on its tag).'],
+    Attacks: ['Each row is something you attack with. Tap the <b>To hit</b> number to roll the attack and its damage.', 'Weapons from the Codex add their attack here on their own. <b>+ Attack</b> adds one by hand (a spell attack, an unarmed strike).'],
+    'Spells/Talents': ['Spells you know or have prepared, by level, and the slots you have.', '<b>Talents</b> are special powers that are not spells: mutagens, blood curses, invocations, psionics. Add them with the buttons below each list.'],
+    'Features & traits': ['What your race, background, classes and feats let you do. Level-ups add class features for you.', 'Tap a feature’s text to read all of it. <b>+ Feature</b> adds anything else (a boon, a homebrew ability).'],
+    Equipment: ['Everything you carry. <b>+ Add items</b> picks from the Codex; <b>+ Custom item</b> adds anything else.', 'Tick <b>Worn/Wielded</b> for what you have on: armour sets your AC, and magic items apply their effects. In Edit mode, <b>Details</b> on an item edits its damage, bonuses and notes.'],
+    'Story & notes': ['Personality, backstory and free notes. Nothing here changes the numbers.'],
+  };
+  const helpSeen = (t: string) => { try { return localStorage.getItem(`cs5-help:${t}`) === '0'; } catch { return false; } };
+  const sec = (n: string, title: string, body: string, tools = '') => {
+    const h = HELP[title];
+    const open = h && !helpSeen(title);
+    return `<section class="s5-sec" data-tab="${TAB_OF[title] ?? 'all'}"><h2 class="cs-sh"><span class="sn">${n}</span>${esc(title)}${h ? `<button type="button" class="s5-help" data-help="${esc(title)}" aria-expanded="${!!open}" title="How this section works" aria-label="How ${esc(title)} works">?</button>` : ''}${tools}</h2>${
+      h ? `<div class="s5-helpbox"${open ? '' : ' hidden'} data-helpbox="${esc(title)}">${h.map((x) => `<p>${x}</p>`).join('')}<button type="button" class="s5-linkbtn" data-help-close="${esc(title)}">Got it</button></div>` : ''
+    }${body}</section>`;
+  };
   /** A small ± button that adds an effect on a target (a spell, item or mutagen that changes that number). */
   const fxb = (target: string, what: string) => `<button type="button" class="s5-fxb" data-fx-add="${target}" title="Temporary effect on ${esc(what)} (a spell, potion, mutagen or condition). The base score stays as it is." aria-label="Add a temporary effect on ${esc(what)}">±</button>`;
   /** A computed number you roll: click rolls d20 + it (with advantage/disadvantage from effects). */
@@ -298,8 +317,7 @@ export function initSheet5e() {
 </div>
 <div class="cs-row">
   <div class="s5-hd" data-dyn="hitdice"></div>
-  ${lab('Death saves ✓', sel(`${c}.deathOk`, [0, 1, 2, 3].map((x) => [String(x), String(x)])))}
-  ${lab('Death saves ✗', sel(`${c}.deathFail`, [0, 1, 2, 3].map((x) => [String(x), String(x)])))}
+  <div class="s5-death" data-dyn="death"></div>
   ${lab('Exhaustion', sel(`${c}.exhaustion`, [0, 1, 2, 3, 4, 5, 6].map((x) => [String(x), String(x)])))}
   <label class="cs-check">${chk(`${c}.inspiration`)}<span>${sh.ruleset === '2024' ? 'Heroic Inspiration' : 'Inspiration'}</span></label>
   <button type="button" class="cmp-btn" data-act="short-rest">Short rest</button>
@@ -584,13 +602,10 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
     form.querySelector<HTMLInputElement>('[data-f="combat.hp"]')?.classList.toggle('is-bad', sh.combat.hp > d.hpMax + 0 && sh.combat.hpMaxOverride === null && d.hpMax > 0);
 
     dyn('notes', d.notes, () => d.notes.map((n) => `<li class="is-warn">${esc(n)}</li>`).join(''));
-    dyn('hitdice', [d.hitDice], () =>
-      d.hitDice.length
-        ? `<span class="s5-hd-h">Hit dice</span>${d.hitDice
-            .map((h) => `<label class="cs-hf">${inp(`combat.hitDiceSpent.d${h.die}`, 'num', `placeholder="0" aria-label="d${h.die} spent"`)}<span>d${h.die} spent of ${h.total}</span></label>`)
-            .join('')}`
-        : '',
+    dyn('hitdice', [d.hitDice, sh.combat.hitDiceSpent], () =>
+      d.hitDice.map((h) => pips(`combat.hitDiceSpent.d${h.die}`, h.total, `Hit dice d${h.die}`, 'spend on a short rest')).join(''),
     );
+    dyn('death', [sh.combat.deathOk, sh.combat.deathFail], () => pips('combat.deathOk', 3, 'Death saves ✓', '', true) + pips('combat.deathFail', 3, 'Death saves ✗', '', true));
     dyn('casting', [d.casting, d.pact, d.casterLevel, d.multiclassSlots], () =>
       d.casting.length
         ? `<table class="cs-t s5-cast"><thead><tr><th>Class</th><th>Ability</th><th>Save DC</th><th>Attack</th></tr></thead><tbody>${d.casting
@@ -1105,6 +1120,17 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
       (sh as any)[add].push(n[add][0]);
       if (wasFull) sh.combat.hp = derive(sh).hpMax;
       return changed(true);
+    }
+    const hb = t.closest<HTMLElement>('[data-help], [data-help-close]');
+    if (hb) {
+      const title = hb.dataset.help ?? hb.dataset.helpClose!;
+      const box = form.querySelector<HTMLElement>(`[data-helpbox="${CSS.escape(title)}"]`);
+      const btn = form.querySelector<HTMLElement>(`[data-help="${CSS.escape(title)}"]`);
+      if (!box) return;
+      box.hidden = hb.dataset.helpClose != null ? true : !box.hidden;
+      btn?.setAttribute('aria-expanded', String(!box.hidden));
+      try { localStorage.setItem(`cs5-help:${title}`, box.hidden ? '0' : '1'); } catch { /* private mode */ }
+      return;
     }
     const pip = t.closest<HTMLElement>('[data-pip]');
     if (pip) {

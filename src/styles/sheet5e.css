@@ -133,7 +133,7 @@ tr:hover td .s5-fxb, td .s5-fxb:focus-visible { opacity: 1; }
 .cs-toast .cs-die.is-1 { background: var(--color-red); }
 .cs-tags .s5-fxtag { max-width: 22em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Play mode: read and roll; the fields that build the numbers wait in Edit mode */
-.is-play .s5-edit, .is-play .cs-adds:not(.s5-gear-adds), .is-play .s5-x, .is-play .s5-lvb { display: none !important; }
+.is-play .s5-edit, .is-play .s5-x, .is-play .s5-lvb { display: none !important; }
 .is-play .s5-sheet :is(input:not([type=checkbox]), select, textarea) { border-color: transparent; background-color: transparent; }
 .is-play .s5-sheet :is(input:not([type=checkbox]), select, textarea):hover { border-color: var(--color-soft); }
 .is-play .s5-sheet :is(input:not([type=checkbox]), select, textarea):focus { border-color: #000; background-color: #fff; }
@@ -365,3 +365,10 @@ output.is-typed { text-decoration: underline wavy #b07d00; text-underline-offset
 .cs-acsub dt { white-space: nowrap; }
 .s5-two > div { min-width: 0; }
 @media (max-width: 760px) { .s5-two .s5-scroll { overflow-x: auto; } }
+
+/* "How this works" per section: open on a first visit, then behind ?. */
+.s5-help { margin-left: 10px; width: 26px; height: 26px; border: 2px solid #000; border-radius: 50%; background: #fff; font: 800 14px var(--font-sans); cursor: pointer; vertical-align: middle; padding: 0; }
+.s5-help[aria-expanded=true], .s5-help:hover { background: #000; color: #fff; }
+.s5-helpbox { border-left: 4px solid var(--color-cobalt, #2a4bd7); background: var(--color-surface, #f4f4f4); padding: 8px 12px; margin: 0 0 12px; font: 400 14px/1.45 var(--font-sans); max-width: 70ch; }
+.s5-helpbox p { margin: 0 0 4px; }
+@media print { .s5-help, .s5-helpbox { display: none !important; } }
