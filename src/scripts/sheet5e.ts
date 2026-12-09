@@ -708,6 +708,7 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
     root.classList.toggle('is-readonly', readonly);
     root.querySelector<HTMLElement>('[data-act="unlock"]')!.hidden = !readonly;
     root.querySelector<HTMLElement>('[data-act="pin"]')!.textContent = locked ? 'PIN ✓' : 'PIN';
+    if (readonly) status('Read-only: PIN protected. Unlock to edit.');
   }
 
   function loaded(r: Loaded) {
@@ -719,7 +720,8 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
     draw();
     heroEl.classList.add('is-in');
     if (!sh.classes.length && !/^#tab-/.test(location.hash)) setTab('build');
-    status(`Saved ${when(r.updated)}`);
+    if (readonly) status('Read-only: PIN protected. Unlock to edit.');
+    else status(`Saved ${when(r.updated)}`);
     const addQ = new URLSearchParams(location.search).get('add');
     if (!rulesCache || addQ || new URLSearchParams(location.search).get('guide'))
       rules()
@@ -882,14 +884,15 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
       sh.effects = sh.effects.filter((e) => !e.until);
       if (rulesCache) restResources(sh, resources(sh, rulesCache.classes), 'long');
       else sh.resUsed = {};
-      return changed(true);
+      changed(true);
+      return toast('Long rest: hit points, spell slots and resources are back; half your hit dice return; temporary effects end.');
     }
     if (act === 'short-rest') {
       sh.pactUsed = 0;
       sh.effects = sh.effects.filter((e) => e.until !== 'short');
       if (rulesCache) restResources(sh, resources(sh, rulesCache.classes), 'short');
-      status('Short rest: Pact Magic slots and short-rest resources are back. Spend hit dice above.');
-      return changed(true);
+      changed(true);
+      return toast('Short rest: Pact Magic slots and short-rest resources are back; short effects end. Spend hit dice above.');
     }
     if (act === 'features') return addFeatures();
     if (act === 'add-items') return addItems();
