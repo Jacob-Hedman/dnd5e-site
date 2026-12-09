@@ -9,7 +9,8 @@
 //   page 2  Features, equipment with attunement slots, coins, proficiencies.
 //   page 3  Spellcasting (only when the character casts): DC and attack up top, slot pips, spells by level.
 //   page 4  Story and notes (only when there is text, or when asked for a blank notes page).
-// The look is the Codex's: white paper, hard black rules, one black plate, signal red for what you roll.
+// Two looks on this one markup: Modern (the Codex's white paper, hard black rules, one black plate, signal red
+// for what you roll; print5e.css) and Classic (serif, parchment and crimson; print5e-classic.css).
 // Every number added to a d20 is printed in a red-edged chip; numbers you compare against (AC, DC,
 // passives) sit in black outline boxes.
 import {

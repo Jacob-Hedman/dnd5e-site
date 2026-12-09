@@ -50,6 +50,13 @@ node gate/build-counts.mjs --35 ../dnd35-site/src/data/meta.json --5e ../dnd5e-d
 
 A 2014 entry keeps its slug (`/spells/fireball`); a 2024 entry ends in `-2024` (`/spells/fireball-2024`).
 
+## Printable sheet
+
+`/characters/print/?id=…&style=modern|classic` (sheet → More → Print / PDF) draws a character as paper
+pages for pen-and-paper play; the browser's Print / Save as PDF makes the file. Two looks on one layout:
+**Modern** (the Codex's black / red / white, `src/styles/print5e.css`) and **Classic** (serif, parchment and
+crimson, `src/styles/print5e-classic.css`). Markup: `src/lib/print5e.ts`; tests: `tests/print5e.test.ts`.
+
 ## Develop
 
 ```bash

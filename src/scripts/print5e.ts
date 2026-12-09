@@ -18,6 +18,13 @@ export async function initPrint5e() {
     return;
   }
   back.href = `/characters/sheet/?id=${encodeURIComponent(id)}`;
+  // The look: Modern (default) or Classic. Same pages, same numbers.
+  const style = new URLSearchParams(location.search).get('style') === 'classic' ? 'classic' : 'modern';
+  document.body.classList.add(`st-${style}`);
+  document.querySelectorAll<HTMLAnchorElement>('[data-style]').forEach((a) => {
+    a.href = `?id=${encodeURIComponent(id)}&style=${a.dataset.style}`;
+    a.setAttribute('aria-current', String(a.dataset.style === style));
+  });
   try {
     const [row, rules, sigils, spellData] = await Promise.all([
       api.get(id),
@@ -28,7 +35,7 @@ export async function initPrint5e() {
     const sh = normalize(row.data);
     const d = derive(sh);
     const res = resources(sh, (rules.classes ?? []) as RClass[]);
-    document.title = `${sh.header.name || 'Character'} · printable sheet`;
+    document.title = `${sh.header.name || 'Character'} · printable sheet (${style === 'classic' ? 'Classic' : 'Modern'})`;
     const opt = (k: string) => document.querySelector<HTMLInputElement>(`[data-opt="${k}"]`)?.checked ?? false;
     const draw = () => {
       pages.innerHTML = renderPrint(sh, d, res, {
@@ -39,7 +46,7 @@ export async function initPrint5e() {
     draw();
     document.querySelectorAll('[data-opt]').forEach((el) => el.addEventListener('change', draw));
     await document.fonts.ready;
-    status.textContent = `${sh.header.name || 'Character'}: ready to print`;
+    status.textContent = `${sh.header.name || 'Character'}: ready to print (${style === 'classic' ? 'Classic' : 'Modern'})`;
     go.disabled = false;
     go.addEventListener('click', () => window.print());
   } catch (e) {
