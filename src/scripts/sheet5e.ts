@@ -11,7 +11,7 @@
 //   data-dyn="name"                              a block redrawn when what it shows changes
 import {
   ABILITIES, AB_NAME, SKILLS, SKILL_BY_NAME, normalize, derive, signed, itemFromCodex,
-  planLevel, applyLevel, splitOptions, removeLevel, featAbility, prereqProblems, speciesBonuses, setGrant, spellLimits, resources, restResources, granted,
+  planLevel, applyLevel, splitOptions, backgroundSkills, SPECIES_SKIP, removeLevel, featAbility, prereqProblems, speciesBonuses, setGrant, spellLimits, resources, restResources, granted,
   type Sheet, type Derived, type Ab, type Grant, type RClass, type RSub,
 } from '../lib/sheet5e';
 import { api, ask, esc, getPin, setPin, when, ApiError, type Loaded } from './api';
@@ -536,6 +536,12 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
     changed(path === 'ruleset' || /^classes\./.test(path));
   });
   function setField(el: HTMLInputElement, path: string) {
+    // At full hit points, a hand edit that raises the maximum (levels, hit die, Con) keeps them full.
+    const full = /^(classes\.\d+\.(levels|hitDie)|abilities\.con\.|combat\.hpPerLevel)/.test(path) && sh.combat.hp === d.hpMax && sh.combat.hpMaxOverride === null;
+    setField0(el, path);
+    if (full) sh.combat.hp = derive(sh).hpMax;
+  }
+  function setField0(el: HTMLInputElement, path: string) {
     const t = el.dataset.t;
     if (t === 'bool') setAt(sh, path, el.checked);
     else if (t === 'num') setAt(sh, path, Number(el.value) || 0);
@@ -561,7 +567,9 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
         inventory: { name: '' },
       };
       const n = normalize({ [add]: [blank[add]] }) as any;
+      const wasFull = add === 'classes' && sh.combat.hp === d.hpMax && sh.combat.hpMaxOverride === null;
       (sh as any)[add].push(n[add][0]);
+      if (wasFull) sh.combat.hp = derive(sh).hpMax;
       return changed(true);
     }
     const up = t.closest<HTMLElement>('[data-lvl-up]')?.dataset.lvlUp;
@@ -804,6 +812,11 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
           return `<label class="cs-check"><input type="checkbox" data-skill value="${esc(n)}"${already ? ' disabled' : ''} /><span>${esc(n)}${already ? ' (have)' : ''}</span></label>`;
         })
         .join('')}</div></fieldset>`);
+    if (p.expertise)
+      html.push(`<fieldset class="s5-fs"><legend>Expertise: choose ${p.expertise} proficient skills</legend><div class="s5-skillpick">${SKILLS.map(([k, n]) => {
+        const has = sh.skills[k] === 2 || d.granted.skills[k]?.expert;
+        return `<label class="cs-check"><input type="checkbox" data-exp value="${esc(n)}"${has ? ' disabled' : ''} /><span>${esc(n)}${has ? ' (expert)' : ''}</span></label>`;
+      }).join('')}</div><p class="cs-hint">Thieves’ Tools expertise: note it on the Tools line.</p></fieldset>`);
     if (p.asi)
       html.push(`<fieldset class="s5-fs"><legend>Ability Score Improvement</legend>
 <label class="cs-check"><input type="radio" name="asim" value="asi" checked /><span>Increase scores:</span></label> ${abSel('asi1', ABILITIES)} +1 and ${abSel('asi2', ABILITIES)} +1 <small>(the same twice is +2; maximum 20)</small><br />
@@ -856,6 +869,17 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
         if (picked.length > p.skills.n) return `Choose at most ${p.skills.n} skills.`;
         if (picked.length < Math.min(p.skills.n, open)) return `Choose ${Math.min(p.skills.n, open)} skills.`;
         ch.skills = picked;
+      }
+      if (p.expertise) {
+        const ex = [...wrap.querySelectorAll<HTMLInputElement>('[data-exp]:checked')].map((x) => x.value);
+        if (ex.length > p.expertise) return `Choose at most ${p.expertise} skills for Expertise.`;
+        const profNow = (n: string) => {
+          const k = SKILL_BY_NAME[n.toLowerCase()];
+          return sh.skills[k] > 0 || !!d.granted.skills[k] || (ch.skills ?? []).includes(n);
+        };
+        const bad = ex.filter((n) => !profNow(n));
+        if (bad.length) return `Expertise needs proficiency: ${bad.join(', ')}.`;
+        ch.expertise = ex;
       }
       ch.options = {};
       for (const sEl of wrap.querySelectorAll<HTMLSelectElement>('[data-opt]')) {
@@ -930,7 +954,7 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
     if (speed) sh.combat.speed = speed;
     const size = x.size ?? parent?.size;
     if (size && /^(tiny|small|medium|large)/i.test(size)) sh.header.size = size.split(/\s/)[0].replace(/^\w/, (m: string) => m.toUpperCase());
-    for (const t of [...(parent?.traits ?? []), ...(x.traits ?? [])]) addFeature(t.n, x.name, t.t);
+    for (const t of [...(parent?.traits ?? []), ...(x.traits ?? [])]) if (!SPECIES_SKIP.test(t.n)) addFeature(t.n, x.name, t.t);
     sh.grants = sh.grants.filter((g) => g.src !== 'species');
     if (Object.keys(ab).length) setGrant(sh, { src: 'species', label: x.name, ab });
     changed(true);
@@ -939,35 +963,60 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
 
   async function chooseBackground(x: any, R: Rules) {
     const opts = String(x.ability_options ?? '').split(',').map((a) => a.trim()).filter((a) => (ABILITIES as readonly string[]).includes(a)) as Ab[];
+    const bs = backgroundSkills(x.skills);
+    const choice = (v: string | null | undefined) => !!v && /choose|of your choice|any one|one other/i.test(v);
+    const none = (v: string | null | undefined) => !v || /^none\.?$/i.test(v.trim());
+    const wrap = document.createElement('div');
+    wrap.className = 's5-lvl';
+    const html: string[] = [];
+    if (opts.length === 3)
+      html.push(`<fieldset class="s5-fs"><legend>Ability scores: ${opts.map((a) => AB_NAME[a]).join(', ')}</legend>
+<label class="cs-check"><input type="radio" name="bgm" value="21" checked /><span>+2 and +1:</span></label> ${abSel('bg2', opts)} +2, ${abSel('bg1', opts)} +1<br />
+<label class="cs-check"><input type="radio" name="bgm" value="111" /><span>+1 to all three</span></label></fieldset>`);
+    if (bs.fixed.length) html.push(`<p><b>Skills:</b> ${esc(bs.fixed.join(', '))}</p>`);
+    if (bs.choose)
+      html.push(`<fieldset class="s5-fs"><legend>Skills: choose ${bs.choose}</legend><div class="s5-skillpick">${bs.from
+        .map((n) => `<label class="cs-check"><input type="checkbox" data-bsk value="${esc(n)}" /><span>${esc(n)}</span></label>`)
+        .join('')}</div><p class="cs-hint">${esc(x.skills)}</p></fieldset>`);
+    const txt = (key: string, label: string, v: string | null | undefined) =>
+      none(v) ? '' : choice(v) ? `<label class="cs-hf s5-dlgf"><input data-${key} placeholder="${esc(v)}" /><span>${label}: ${esc(v)}</span></label>` : `<p><b>${label}:</b> ${esc(v)}</p>`;
+    html.push(txt('btools', 'Tools', x.tools), txt('blang', 'Languages', x.languages));
+    if (x.feat) html.push(`<p><b>Feat:</b> ${esc(x.feat)}</p>`);
+    wrap.innerHTML = html.join('');
     let ab: Partial<Record<Ab, number>> = {};
-    if (opts.length === 3) {
-      const wrap = document.createElement('div');
-      wrap.innerHTML = `<p>${esc(x.name)} raises ${opts.map((a) => AB_NAME[a]).join(', ')}.</p>
-<label class="cs-check"><input type="radio" name="bgm" value="21" checked /><span>+2 to one and +1 to another:</span></label> ${abSel('bg2', opts)} +2, ${abSel('bg1', opts)} +1<br />
-<label class="cs-check"><input type="radio" name="bgm" value="111" /><span>+1 to all three</span></label>`;
-      const ok = await ask(root, `${x.name}: ability scores`, wrap, 'Apply', async () => {
-        if (wrap.querySelector<HTMLInputElement>('input[name="bgm"]:checked')?.value === '111') {
-          [ab] = sumAb(opts.map((a) => [a, 1]), 20);
-          return sumAb(opts.map((a) => [a, 1]), 20)[1];
-        }
-        const a2 = pickAb(wrap, 'bg2');
-        const a1 = pickAb(wrap, 'bg1');
-        if (!a2 || !a1 || a1 === a2) return 'Choose two different scores.';
-        const [r, err] = sumAb([[a2, 2], [a1, 1]], 20);
+    let picked: string[] = [];
+    const ok = await ask(root, `Background: ${x.name}`, wrap, 'Apply', async () => {
+      if (bs.choose) {
+        picked = [...wrap.querySelectorAll<HTMLInputElement>('[data-bsk]:checked')].map((i) => i.value);
+        if (picked.length !== bs.choose) return `Choose ${bs.choose} skill${bs.choose > 1 ? 's' : ''}.`;
+      }
+      if (opts.length !== 3) return null;
+      if (wrap.querySelector<HTMLInputElement>('input[name="bgm"]:checked')?.value === '111') {
+        const [r, err] = sumAb(opts.map((a) => [a, 1]), 20);
         ab = r;
         return err;
-      });
-      if (!ok) return;
-    }
+      }
+      const a2 = pickAb(wrap, 'bg2');
+      const a1 = pickAb(wrap, 'bg1');
+      if (!a2 || !a1 || a1 === a2) return 'Choose two different scores.';
+      const [r, err] = sumAb([[a2, 2], [a1, 1]], 20);
+      ab = r;
+      return err;
+    });
+    if (!ok) return;
     const old = sh.background.name;
     if (old) sh.features = sh.features.filter((f) => f.source !== `${old} (background feat)`);
     sh.background = { slug: x.slug, name: x.name };
     const g: Grant = { src: 'background', label: x.name };
     if (Object.keys(ab).length) g.ab = ab;
-    const sk = String(x.skills ?? '').split(/,\s*/).map((n) => SKILL_BY_NAME[n.trim().toLowerCase()]).filter(Boolean);
+    const sk = [...bs.fixed, ...picked].map((n) => SKILL_BY_NAME[n.trim().toLowerCase()]).filter(Boolean);
     if (sk.length) g.skills = sk;
-    if (x.tools) g.tools = [x.tools];
-    if (x.languages) g.languages = [x.languages];
+    const val = (key: string, v: string | null | undefined) =>
+      none(v) ? [] : choice(v) ? (wrap.querySelector<HTMLInputElement>(`[data-${key}]`)?.value.trim() ? [wrap.querySelector<HTMLInputElement>(`[data-${key}]`)!.value.trim()] : []) : [String(v)];
+    const tools = val('btools', x.tools);
+    const langs = val('blang', x.languages);
+    if (tools.length) g.tools = tools;
+    if (langs.length) g.languages = langs;
     setGrant(sh, g);
     if (x.feat) {
       const f = R.feats.find((f) => f.name.toLowerCase() === String(x.feat).toLowerCase() && f.rs === x.rs) ?? R.feats.find((f) => f.name.toLowerCase() === String(x.feat).toLowerCase());
@@ -1012,7 +1061,7 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
     }
     const sp = R.species.find((x) => x.slug === sh.species.slug);
     const parent = sp?.parent ? R.species.find((p) => p.slug === sp.parent) : null;
-    for (const t of [...(parent?.traits ?? []), ...(sp?.traits ?? [])]) if (addFeature(t.n, sh.species.name, t.t)) n++;
+    for (const t of [...(parent?.traits ?? []), ...(sp?.traits ?? [])]) if (!SPECIES_SKIP.test(t.n) && addFeature(t.n, sh.species.name, t.t)) n++;
     if (n) changed(true);
     status(n ? `Added ${n} feature${n === 1 ? '' : 's'}` : 'Every feature up to your levels is already on the sheet');
   }
