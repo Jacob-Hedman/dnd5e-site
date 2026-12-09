@@ -1098,6 +1098,68 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
 
   // ------------------------------------------------------------------------------------------ new character, step by step
   // Rules and name -> ability scores -> species -> background -> class and level -> gear -> spells. Cancel skips a step.
+  /**
+   * Wizard: choose the class (or classes, when multiclassing) and the levels in each, before any level's choices.
+   * Shows the total level and the multiclass ability requirements against the current scores.
+   */
+  async function planClasses(R: Rules, title: string): Promise<{ slug: string; levels: number }[]> {
+    const list = R.classes.filter((c) => c.rs === sh.ruleset).sort((a, b) => a.name.localeCompare(b.name));
+    const rows: { slug: string; levels: number }[] = [{ slug: '', levels: 1 }];
+    const wrap = document.createElement('div');
+    wrap.className = 's5-plan';
+    const need = (slug: string) => {
+      const b = R.classes.find((c) => c.slug === slug)?.build?.mc;
+      if (!b?.req?.length) return { text: '', ok: true };
+      const ok = (b.any ? b.req.some(([a, m]: [Ab, number]) => d.scores[a] >= m) : b.req.every(([a, m]: [Ab, number]) => d.scores[a] >= m));
+      return { text: b.req.map(([a, m]: [Ab, number]) => `${a.toUpperCase()} ${m}`).join(b.any ? ' or ' : ' and '), ok };
+    };
+    const paint = () => {
+      const total = rows.reduce((t, r) => t + r.levels, 0);
+      const multi = rows.length > 1;
+      wrap.innerHTML = `<p class="cs-hint">Pick your class and its level (new characters usually start at level 1; ask your DM). Multiclassing means levels in more than one class: add another class below.</p>
+<div class="s5-plan-rows">${rows
+        .map((r, i) => {
+          const n = need(r.slug);
+          return `<div class="s5-plan-row"><span class="s5-plan-n">${i ? `Class ${i + 1} (multiclass)` : 'Class'}</span>
+<select data-pc="${i}" aria-label="Class ${i + 1}"><option value="">Choose a class…</option>${list.map((c) => `<option value="${esc(c.slug)}"${c.slug === r.slug ? ' selected' : ''}${rows.some((o, j) => j !== i && o.slug === c.slug) ? ' disabled' : ''}>${esc(c.name)}${c.source && !/SRD|Player/.test(c.source) ? ` (${esc(c.source)})` : ''}</option>`).join('')}</select>
+<label class="s5-plan-lv"><span>Levels</span><input data-pl="${i}" type="number" min="1" max="20" inputmode="numeric" value="${r.levels}" /></label>
+${i ? `<button type="button" class="s5-ib" data-prm="${i}" aria-label="Remove this class">×</button>` : ''}
+${multi && r.slug && n.text ? `<small class="s5-plan-req${n.ok ? '' : ' is-bad'}">Multiclass needs ${n.text}: ${n.ok ? 'met ✓' : 'not met with your scores'}</small>` : ''}</div>`;
+        })
+        .join('')}</div>
+${total < 20 ? '<button type="button" class="cmp-btn" data-padd>+ Add another class (multiclass)</button>' : ''}
+<p class="s5-plan-tot">Character level: <b>${total}</b>${total > 20 ? ' <span class="cs-dlg-err">(the most is 20)</span>' : ''}${multi ? ` · ${esc(rows.filter((r) => r.slug).map((r) => `${list.find((c) => c.slug === r.slug)?.name ?? ''} ${r.levels}`).join(' / '))}` : ''}</p>
+<p class="cs-hint">Next, the wizard takes you through each level's choices (hit points, subclass, skills, ability increases), class by class.</p>`;
+    };
+    wrap.addEventListener('change', (e) => {
+      const t = e.target as HTMLElement;
+      if (t.matches('[data-pc]')) rows[Number((t as HTMLSelectElement).dataset.pc)].slug = (t as HTMLSelectElement).value;
+      if (t.matches('[data-pl]')) rows[Number((t as HTMLInputElement).dataset.pl)].levels = Math.max(1, Math.min(20, Math.trunc(Number((t as HTMLInputElement).value) || 1)));
+      paint();
+    });
+    wrap.addEventListener('click', (e) => {
+      const t = e.target as HTMLElement;
+      if (t.closest('[data-padd]')) {
+        rows.push({ slug: '', levels: 1 });
+        return paint();
+      }
+      const rm = t.closest<HTMLElement>('[data-prm]')?.dataset.prm;
+      if (rm) {
+        rows.splice(Number(rm), 1);
+        paint();
+      }
+    });
+    paint();
+    const ok = await ask(root, title, wrap, 'Next: level choices', async () => {
+      wrap.querySelectorAll<HTMLInputElement>('[data-pl]').forEach((x) => (rows[Number(x.dataset.pl)].levels = Math.max(1, Math.min(20, Math.trunc(Number(x.value) || 1)))));
+      if (!rows[0].slug) return 'Choose a class.';
+      if (rows.some((r) => !r.slug)) return 'Choose a class in every row, or remove the empty one.';
+      if (rows.reduce((t, r) => t + r.levels, 0) > 20) return 'The total level can be at most 20.';
+      return null;
+    });
+    return ok ? rows.filter((r) => r.slug) : [];
+  }
+
   /** The setup wizard. `fromNew`: started right after the New character dialog, which already asked name and rules. */
   async function guide(fromNew = false) {
     if (readonly) return status('Unlock the sheet to edit it', true);
@@ -1135,35 +1197,36 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
       for (const a of ABILITIES) sh.abilities[a].base = Math.max(1, Math.min(30, Math.trunc(Number(v[a]) || 10)));
       changed(true);
     }
-    // 3. species, 4. background
-    await ask(root, step(3, 'Species'), intro('Next, choose a species (elf, dwarf, human…). Its page in the Codex says what it gives.'), 'Choose a species') && (await pickFromCodex('species'));
-    await ask(root, step(4, 'Background'), intro('Then a background: what the character did before adventuring. It gives skills and (in 2024) ability bonuses.'), 'Choose a background') && (await pickFromCodex('background'));
-    // 5. class and level
-    v = await ask(root, step(5, 'Class and level'), `${intro('Now the class. New characters usually start at level 1; your DM may say otherwise.')}
-<label class="cs-hf"><input name="lv" inputmode="numeric" value="1" /><span>Starting level</span></label>`, 'Choose a class');
-    while (v) {
-      const before = sh.classes.length;
-      await pickFromCodex('class');
-      const c = sh.classes[before];
-      const want = Math.max(1, Math.min(20, Math.trunc(Number(v.lv) || 1)));
-      for (let l = c?.levels ?? want; c && l < want; l++) {
-        const had = c.levels;
-        await levelUp(c.slug);
-        if (c.levels === had) break;
+    // The steps below open their picker at once; Skip (the dialog's cancel button) moves on.
+    const cancelBtn = root.querySelector<HTMLButtonElement>('[data-dlg] button[value=cancel]');
+    const cancelText = cancelBtn?.textContent ?? 'Cancel';
+    if (cancelBtn) cancelBtn.textContent = 'Skip step';
+    try {
+      // 3. species, 4. background
+      await pickFromCodex('species', { title: step(3, 'Choose a species'), hint: 'Elf, dwarf, human… Its page in the Codex says what it gives.' });
+      await pickFromCodex('background', { title: step(4, 'Choose a background'), hint: 'What the character did before adventuring. It gives skills and (in 2024) ability bonuses.' });
+      // 5. classes and levels, all planned at once (multiclass = more than one row); then each level's choices in turn
+      const plan = await planClasses(R, step(5, 'Class and level'));
+      for (const row of plan) {
+        const cls = R.classes.find((x) => x.slug === row.slug);
+        if (!cls) continue;
+        for (let i = 0; i < row.levels; i++) {
+          const before = sh.classes.find((c) => c.slug === row.slug)?.levels ?? 0;
+          await levelUp(row.slug);
+          const after = sh.classes.find((c) => c.slug === row.slug)?.levels ?? 0;
+          if (after === before) break;
+        }
       }
-      const total = sh.classes.reduce((t, x) => t + x.levels, 0);
-      if (!c || total >= 20) break;
-      v = await ask(root, step(5, 'Another class?'), `${intro(`Level ${total} so far (${esc(sh.classes.map((x) => `${x.name} ${x.levels}`).join(' / '))}). Multiclassing? Add the next class and its levels; otherwise Cancel to go on.`)}
-<label class="cs-hf"><input name="lv" inputmode="numeric" value="1" /><span>Levels in the next class</span></label>`, 'Add another class');
-    }
-    // 6. gear
-    if (await ask(root, step(6, 'Gear'), intro('Weapons, armour and gear. Your class and background list starting equipment on their pages. Tick Worn for armour and Wielded for weapons afterwards on the Gear tab.'), 'Add items')) {
-      await addItems();
+      // 6. gear
+      await addItems(step(6, 'Weapons, armour and gear'));
       setTab('gear');
+      // 7. spells
+      const caster = sh.classes.some((c) => c.caster !== 'none');
+      if (caster) await pickFromCodex('spell', { title: step(7, 'Add a spell'), hint: 'Add one now; add the rest on the Spells/Talents tab, which shows how many you may have.' });
+    } finally {
+      if (cancelBtn) cancelBtn.textContent = cancelText;
     }
-    // 7. spells
     const caster = sh.classes.some((c) => c.caster !== 'none');
-    if (caster && (await ask(root, step(7, 'Spells'), intro('Your class casts spells. Add them one at a time; the Spells tab shows how many you may have.'), 'Add a spell'))) await pickFromCodex('spell');
     draw();
     setTab(caster ? 'spells' : 'combat');
     status('Done. Switch to Play (top right) and tap any number to roll.');
@@ -1194,7 +1257,7 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
     toast(`Added an attack for ${esc(it.name)}${atk.damage ? '' : ': set its damage under Attacks'}.`);
   }
 
-  async function addItems() {
+  async function addItems(title = 'Add items') {
     const R = await getRules();
     if (!R) return;
     const all = [...R.equipment, ...R.magic.map((m: any) => ({ ...m, rarity: m.rarity ?? '' }))];
@@ -1209,8 +1272,8 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
     const res = wrap.querySelector<HTMLElement>('[data-res]')!;
     const addedEl = wrap.querySelector<HTMLElement>('[data-added]')!;
     let cat = 'all';
-    /** What this dialog added, newest last, so each can be taken back exactly. */
-    const log: { key: string; name: string; item: Item; attack: Attack | null; merged: boolean }[] = [];
+    /** What is selected to add, newest last. Nothing reaches the sheet until the add button is pressed. */
+    const log: { key: string; name: string; x: any }[] = [];
     const count = (key: string) => log.filter((l) => l.key === key).length;
     const detail = (x: any) =>
       x.rarity !== undefined
@@ -1220,14 +1283,14 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
       const k = keyOf(x);
       const n = count(k);
       return `<li class="s5-irow${n ? ' is-added' : ''}" data-key="${esc(k)}"><span class="s5-iname">${esc(x.name)}${x.rs !== sh.ruleset ? ` <small>(${esc(x.rs)})</small>` : ''}</span><small class="s5-idet">${esc(detail(x))}</small>
-<span class="s5-iacts">${n ? `<button type="button" class="s5-ib" data-rm="${esc(k)}" aria-label="Remove one ${esc(x.name)}">−</button><b class="s5-in" aria-label="${n} added">${n}</b>` : ''}<button type="button" class="s5-ib is-add" data-add-item="${esc(k)}" aria-label="Add ${esc(x.name)}">+ Add</button></span></li>`;
+<span class="s5-iacts">${n ? `<button type="button" class="s5-ib" data-rm="${esc(k)}" aria-label="Remove one ${esc(x.name)}">−</button><b class="s5-in" aria-label="${n} added">${n}</b>` : ''}<button type="button" class="s5-ib is-add" data-add-item="${esc(k)}" aria-label="Select ${esc(x.name)}">+ Select</button></span></li>`;
     };
     const showAdded = () => {
       const groups = new Map<string, { name: string; n: number }>();
       for (const l of log) groups.set(l.key, { name: l.name, n: (groups.get(l.key)?.n ?? 0) + 1 });
       addedEl.hidden = !groups.size;
       addedEl.innerHTML = groups.size
-        ? `<span class="s5-added-l">Added:</span>${[...groups].map(([k, g]) => `<button type="button" class="s5-chip" data-rm="${esc(k)}" title="Remove one">${esc(g.name)}${g.n > 1 ? ` ×${g.n}` : ''} <span aria-hidden="true">×</span><span class="sr-only">remove one</span></button>`).join('')}`
+        ? `<span class="s5-added-l">Selected:</span>${[...groups].map(([k, g]) => `<button type="button" class="s5-chip" data-rm="${esc(k)}" title="Remove one">${esc(g.name)}${g.n > 1 ? ` ×${g.n}` : ''} <span aria-hidden="true">×</span><span class="sr-only">remove one</span></button>`).join('')}`
         : '';
     };
     const show = () => {
@@ -1247,44 +1310,29 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
       if (li && x) li.outerHTML = row(x);
       showAdded();
     };
-    const addOne = (x: any) => {
-      const k = keyOf(x);
+    const addOne = (x: any) => log.push({ key: keyOf(x), name: x.name, x });
+    const removeOne = (k: string) => {
+      const i = log.map((l) => l.key).lastIndexOf(k);
+      if (i >= 0) log.splice(i, 1);
+    };
+    const okBtn = root.querySelector<HTMLButtonElement>('[data-dlg] [data-dlg-ok]')!;
+    const syncOk = () => {
+      okBtn.textContent = log.length ? `Add ${log.length} item${log.length > 1 ? 's' : ''} to the sheet` : 'Add to the sheet';
+      okBtn.disabled = !log.length;
+    };
+    const apply = (x: any) => {
       if (x.rarity !== undefined) {
         const { item, attack } = magicItemFromCodex(x, R.equipment ?? []);
         sh.inventory.push(item);
         if (attack) sh.attacks.push(attack);
-        log.push({ key: k, name: x.name, item, attack, merged: false });
-      } else {
-        const same = sh.inventory.find((it) => it.slug === x.slug && it.kind === 'gear');
-        if (same) {
-          same.qty += 1;
-          log.push({ key: k, name: x.name, item: same, attack: null, merged: true });
-        } else {
-          const { item, attack } = itemFromCodex(x);
-          if (item.kind === 'armor' || item.kind === 'shield') for (const o of sh.inventory) if (o.kind === item.kind && o.equipped) o.equipped = false;
-          sh.inventory.push(item);
-          if (attack) sh.attacks.push(attack);
-          log.push({ key: k, name: x.name, item, attack, merged: false });
-        }
+        return;
       }
-    };
-    const removeOne = (k: string) => {
-      const i = log.map((l) => l.key).lastIndexOf(k);
-      if (i < 0) return;
-      const [l] = log.splice(i, 1);
-      if (l.merged || (l.item.kind === 'gear' && l.item.qty > 1)) l.item.qty = Math.max(0, l.item.qty - 1);
-      else {
-        const at = sh.inventory.indexOf(l.item);
-        if (at >= 0) sh.inventory.splice(at, 1);
-        if (l.attack) {
-          const a = sh.attacks.indexOf(l.attack);
-          if (a >= 0) sh.attacks.splice(a, 1);
-        }
-      }
-      if (l.item.qty === 0) {
-        const at = sh.inventory.indexOf(l.item);
-        if (at >= 0) sh.inventory.splice(at, 1);
-      }
+      const same = sh.inventory.find((it) => it.slug === x.slug && it.kind === 'gear');
+      if (same) return void (same.qty += 1);
+      const { item, attack } = itemFromCodex(x);
+      if (item.kind === 'armor' || item.kind === 'shield') for (const o of sh.inventory) if (o.kind === item.kind && o.equipped) o.equipped = false;
+      sh.inventory.push(item);
+      if (attack) sh.attacks.push(attack);
     };
     wrap.addEventListener('click', (e) => {
       const t = e.target as HTMLElement;
@@ -1300,7 +1348,7 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
       const rm = t.closest<HTMLElement>('[data-rm]')?.dataset.rm;
       if (rm) {
         removeOne(rm);
-        changed();
+        syncOk();
         return redrawRow(rm);
       }
       const k = t.closest<HTMLElement>('[data-add-item]')?.dataset.addItem ?? (t.closest('.s5-iacts') ? null : t.closest<HTMLElement>('.s5-irow')?.dataset.key);
@@ -1308,24 +1356,27 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
       const x = all.find((y) => keyOf(y) === k);
       if (!x) return;
       addOne(x);
-      changed();
+      syncOk();
       redrawRow(k);
     });
     q.addEventListener('input', show);
     both.addEventListener('change', show);
     show();
-    const ok = await ask(root, 'Add items', wrap, 'Done');
-    if (!ok && log.length) {
-      // Cancel takes back everything this dialog added.
-      while (log.length) removeOne(log[log.length - 1].key);
+    const pending = ask(root, title, wrap, 'Add to the sheet');
+    syncOk();
+    const ok = await pending;
+    okBtn.disabled = false;
+    if (ok && log.length) {
+      for (const l of log) apply(l.x);
       changed();
+      status(`Added ${log.length} item${log.length > 1 ? 's' : ''}`);
     }
     draw();
-    if (ok && log.length) status(`Added ${log.length} item${log.length > 1 ? 's' : ''}`);
   }
 
   // ------------------------------------------------------------------------------------------ the Codex
-  async function pickFromCodex(kind: string) {
+  /** `o.title`/`o.hint`: wizard step text; `o.level`: ask the starting level too (wizard class step). */
+  async function pickFromCodex(kind: string, o: { title?: string; hint?: string; level?: boolean } = {}) {
     let R: Rules;
     try {
       R = rulesCache ??= await rules();
@@ -1353,7 +1404,7 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
     if (kind === 'magic') (items = R.magic), (title = 'Add a magic item'), (sub = (x) => [x.type, x.rarity, x.attunement && 'attunement'].filter(Boolean).join(' · '));
 
     const wrap = document.createElement('div');
-    wrap.innerHTML = `<div class="cs-cx"><input type="search" placeholder="Search" aria-label="Search" data-q /><label class="cs-check s5-both"><input type="checkbox" data-both /><span>Both rule sets</span></label></div><ul class="cs-cx-list" data-res></ul>`;
+    wrap.innerHTML = `${o.hint ? `<p class="cs-hint">${o.hint}</p>` : ''}${o.level ? '<label class="cs-hf s5-dlgf"><input name="lv" inputmode="numeric" value="1" /><span>Starting level in this class</span></label>' : ''}<div class="cs-cx"><input type="search" placeholder="Search" aria-label="Search" data-q /><label class="cs-check s5-both"><input type="checkbox" data-both /><span>Both rule sets</span></label></div><ul class="cs-cx-list" data-res></ul>`;
     const q = wrap.querySelector<HTMLInputElement>('[data-q]')!;
     const both = wrap.querySelector<HTMLInputElement>('[data-both]')!;
     const res = wrap.querySelector<HTMLElement>('[data-res]')!;
@@ -1379,10 +1430,13 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
       root.querySelector<HTMLDialogElement>('[data-dlg]')!.close('ok');
     });
     show();
-    const v = await ask(root, title, wrap, '');
-    if (!v || !chosen) return;
-    return applyPick(kind, chosen, R);
+    const v = await ask(root, o.title ?? title, wrap, '');
+    if (!v || !chosen) return false;
+    pickedLevel = Math.max(1, Math.min(20, Math.trunc(Number(v.lv) || 1)));
+    await applyPick(kind, chosen, R);
+    return true;
   }
+  let pickedLevel = 1;
 
   /** ?add=kind:slug from an entry page's "+ Character": apply it as the matching Codex pick, once. */
   function addFromEntry(q: string, R: Rules) {
@@ -1447,6 +1501,28 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
     `<select data-${name}><option value="">${blank}</option>${from.map((a) => `<option value="${a}">${AB_NAME[a]}</option>`).join('')}</select>`;
   const pickAb = (wrap: HTMLElement, name: string) => (wrap.querySelector<HTMLSelectElement>(`[data-${name}]`)?.value ?? '') as Ab | '';
   const scoreNow = (a: Ab) => d.scores[a];
+  /**
+   * A live table under an ability-score choice: each score now, the bonus being picked, the result and its modifier.
+   * `replace` names the grant this choice replaces (the old species or background), whose bonus is taken out first.
+   */
+  const abPreview = (wrap: HTMLElement, calc: () => [Ab | '', number][], replace?: string) => {
+    const old = (replace && sh.grants.find((g) => g.src === replace)?.ab) || {};
+    const box = document.createElement('div');
+    box.className = 's5-abprev';
+    wrap.append(box);
+    const paint = () => {
+      const add: Partial<Record<Ab, number>> = {};
+      for (const [a, v] of calc()) if (a) add[a] = (add[a] ?? 0) + v;
+      box.innerHTML = `<table class="cs-t"><caption>Your ability scores with this choice</caption><thead><tr><th>Ability</th><th>Base</th><th>Bonus</th><th>Total</th><th>Mod</th></tr></thead><tbody>${ABILITIES.map((a) => {
+        const base = d.scores[a] - (old[a] ?? 0);
+        const plus = add[a] ?? 0;
+        const tot = base + plus;
+        return `<tr${plus ? ' class="is-up"' : ''}><th scope="row">${AB_NAME[a]}</th><td>${base}</td><td>${plus ? `+${plus}` : ''}</td><td><b>${tot}</b></td><td><b>${signed(Math.floor((tot - 10) / 2))}</b></td></tr>`;
+      }).join('')}</tbody></table>`;
+    };
+    wrap.addEventListener('change', paint);
+    paint();
+  };
   /** Adds up chosen increases; null with a reason when one would pass the maximum. */
   const sumAb = (list: [Ab | '', number][], max: number): [Partial<Record<Ab, number>>, string | null] => {
     const out: Partial<Record<Ab, number>> = {};
@@ -1542,6 +1618,13 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
       const r = wrap.querySelector<HTMLInputElement>('input[name="asim"][value="feat"]');
       if (r) r.checked = true;
     });
+    if (p.asi || p.boon)
+      abPreview(wrap, () => {
+        const featMode = p.boon || wrap.querySelector<HTMLInputElement>('input[name="asim"]:checked')?.value === 'feat';
+        if (!featMode) return [[pickAb(wrap, 'asi1'), 1], [pickAb(wrap, 'asi2'), 1]];
+        if (!fa) return [];
+        return fa.asi ? [[pickAb(wrap, 'fa1'), 1], [pickAb(wrap, 'fa2'), 1]] : [[pickAb(wrap, 'fa1'), fa.n]];
+      });
     wrap.addEventListener('click', (e) => {
       if (!(e.target as HTMLElement).closest('[data-roll]')) return;
       const v = 1 + (crypto.getRandomValues(new Uint32Array(1))[0] % die);
@@ -1653,6 +1736,7 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
       wrap.innerHTML = `${Object.keys(b.fixed).length ? `<p>Fixed: ${esc(Object.entries(b.fixed).map(([a, v]) => `${a.toUpperCase()} +${v}`).join(', '))}</p>` : ''}${b.any
         .map((v, i) => `<p>${abSel(`sp${i}`, ABILITIES, 'Choose…')} +${v}</p>`)
         .join('')}<p class="cs-hint">Each increase goes to a different score.</p>`;
+      abPreview(wrap, () => [...(Object.entries(b.fixed) as [Ab, number][]), ...b.any.map((v, i) => [pickAb(wrap, `sp${i}`), v] as [Ab | '', number])], 'species');
       const ok = await ask(root, `${x.name}: ability scores`, wrap, 'Apply', async () => {
         const picks = b.any.map((_, i) => pickAb(wrap, `sp${i}`));
         if (picks.some((a) => !a)) return 'Choose a score for each increase.';
@@ -1701,6 +1785,8 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
     html.push(txt('btools', 'Tools', x.tools), txt('blang', 'Languages', x.languages));
     if (x.feat) html.push(`<p><b>Feat:</b> ${esc(x.feat)}</p>`);
     wrap.innerHTML = html.join('');
+    if (opts.length === 3)
+      abPreview(wrap, () => wrap.querySelector<HTMLInputElement>('input[name="bgm"]:checked')?.value === '111' ? opts.map((a) => [a, 1] as [Ab, number]) : [[pickAb(wrap, 'bg2'), 2], [pickAb(wrap, 'bg1'), 1]], 'background');
     let ab: Partial<Record<Ab, number>> = {};
     let picked: string[] = [];
     const ok = await ask(root, `Background: ${x.name}`, wrap, 'Apply', async () => {
@@ -1747,6 +1833,7 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
   async function chooseFeat(f: any) {
     const wrap = document.createElement('div');
     const fa = featAbBox(wrap, f);
+    if (fa) abPreview(wrap, () => (fa.asi ? [[pickAb(wrap, 'fa1'), 1], [pickAb(wrap, 'fa2'), 1]] : [[pickAb(wrap, 'fa1'), fa.n]]));
     const have = sh.grants.filter((g) => g.src === `feat:${f.slug}` || g.src.startsWith(`feat:${f.slug}:`)).length;
     if (have && !f.repeatable) wrap.insertAdjacentHTML('afterbegin', '<p class="cs-dlg-err">Already on the sheet, and this feat cannot be taken twice.</p>');
     let ab: Partial<Record<Ab, number>> = {};
