@@ -311,3 +311,17 @@ test('bonus proficiencies text, background skill lines, Expertise', () => {
   assert.equal(derive(s).skills.perception, 0 + 4);
   assert.equal(derive(s).skills.athletics, 0 + 2);
 });
+
+test('blood hunter: maledict, mutant mutagens, profane soul pact', () => {
+  const rc = [{ slug: 'blood-hunter', name: 'Blood Hunter', levels: Array.from({ length: 20 }, (_, i) => ({ x: { 'Hemocraft Die': i >= 4 ? '1d6' : '1d4' } })) }] as any;
+  const mut = sheet({ classes: [cls({ slug: 'blood-hunter', name: 'Blood Hunter', levels: 7, subclass: 'Order of the Mutant', hitDie: 10 })] });
+  const r = resources(mut, rc);
+  assert.equal(r.find((x) => x.key.endsWith('blood_maledict'))!.max, 2);
+  assert.equal(r.find((x) => x.key.endsWith('mutagens'))!.max, 2);
+  assert.equal(r.find((x) => x.key.endsWith('formulas'))!.value, '5');
+  assert.equal(r.find((x) => x.label.startsWith('Hemocraft'))!.value, '1d6');
+  const ps = sheet({ classes: [cls({ slug: 'blood-hunter', name: 'Blood Hunter', levels: 7, subclass: 'Order of the Profane Soul', hitDie: 10 })] });
+  const d = derive(ps) as any;
+  assert.deepEqual([d.pact.slots, d.pact.level], [2, 2]);
+  assert.equal(spellLimits(ps, rc)[0].leveled, 4);
+});

@@ -214,11 +214,19 @@ const THIRD_SUB = /eldritch knight|arcane trickster/i;
 /** How a class entry casts: its stored kind, or a third caster through its subclass. */
 export function casterOf(c: ClassEntry): Caster {
   if (c.caster !== 'none') return c.caster;
+  if (profaneSoul(c)) return 'pact';
   return THIRD_SUB.test(c.subclass) ? 'third' : 'none';
+}
+/** Blood Hunter, Order of the Profane Soul: its own pact-magic table from 3rd level (Int casting). */
+const profaneSoul = (c: ClassEntry) => baseSlug(c) === 'blood-hunter' && /profane soul/i.test(c.subclass) && c.levels >= 3;
+export function profaneSoulMagic(level: number): { cantrips: number; known: number; slots: number; level: number } | null {
+  if (level < 3) return null;
+  const known = [0, 0, 0, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 11][level];
+  return { cantrips: level >= 10 ? 3 : 2, known, slots: level >= 6 ? 2 : 1, level: level >= 19 ? 4 : level >= 13 ? 3 : level >= 7 ? 2 : 1 };
 }
 export function castAbilityOf(c: ClassEntry): Ab | '' {
   if (c.castAbility) return c.castAbility;
-  return casterOf(c) === 'third' ? 'int' : '';
+  return casterOf(c) === 'third' || profaneSoul(c) ? 'int' : '';
 }
 
 /** Spellcaster level a class adds on the multiclass table. */
@@ -372,8 +380,9 @@ export function derive(sh: Sheet): Derived {
       return { cls: c.name, ability: a, dc: 8 + pb + mods[a], attack: pb + mods[a] };
     });
   const sl = spellSlots(sh.classes, sh.ruleset);
-  const warlock = sh.classes.filter((c) => casterOf(c) === 'pact').reduce((t, c) => t + c.levels, 0);
-  const pact = pactMagic(warlock);
+  const warlock = sh.classes.filter((c) => casterOf(c) === 'pact' && !profaneSoul(c)).reduce((t, c) => t + c.levels, 0);
+  const ps = sh.classes.find(profaneSoul);
+  const pact = pactMagic(warlock) ?? (ps ? profaneSoulMagic(ps.levels) : null);
   if (sl.multiclass) notes.push(`Multiclass spell slots: spellcaster level ${sl.casterLevel}.`);
 
   const spellAb = casting[0]?.ability;
@@ -472,7 +481,7 @@ export interface RClass {
   levels?: { c: number | null; k: number | null; p: number | null; x: Record<string, unknown> }[];
   build?: {
     profs: string[]; skills: { n: number; from: string[] } | null; other: string[];
-    mc: { req: [string, number][]; any: boolean; profs: string[]; skills: { n: number; from: string[] } | null };
+    mc: { req: [string, number][]; any: boolean; alt?: [string, number][]; profs: string[]; skills: { n: number; from: string[] } | null };
   };
 }
 export interface RSub { slug: string; name: string; cls: string; features: { l: number; n: string; t: string }[] }
@@ -529,10 +538,12 @@ export function planLevel(sh: Sheet, cls: RClass, subs: RSub[], scores?: Record<
   const problems: string[] = [];
   if (multiclass) {
     const sc = scores ?? derive(sh).scores;
-    const need = (c: { name: string; req: [string, number][]; any: boolean }) => {
+    const need = (c: { name: string; req: [string, number][]; any: boolean; alt?: [string, number][] }) => {
       const miss = c.req.filter(([a, m]) => (sc[a as Ab] ?? 0) < m);
       if (c.req.length && (c.any ? miss.length === c.req.length : miss.length > 0))
         problems.push(`${c.name} needs ${c.req.map(([a, m]) => `${a.toUpperCase()} ${m}`).join(c.any ? ' or ' : ' and ')}`);
+      if (c.alt?.length && !c.alt.some(([a, m]) => (sc[a as Ab] ?? 0) >= m))
+        problems.push(`${c.name} needs ${c.alt.map(([a, m]) => `${a.toUpperCase()} ${m}`).join(' or ')}`);
     };
     if (b) need({ name: cls.name, ...b.mc });
     if (level > 20 || total >= 20) problems.push('Already level 20');
@@ -788,10 +799,12 @@ export function spellLimits(sh: Sheet, classes: RClass[]): SpellLimit[] {
       if (is2014 && ['cleric', 'druid', 'wizard'].includes(b)) (leveled = Math.max(1, m + c.levels)), (mode = 'prepared');
       if (is2014 && ['paladin', 'artificer'].includes(b)) (leveled = c.levels < (b === 'paladin' ? 2 : 1) ? 0 : Math.max(1, m + Math.floor(c.levels / 2))), (mode = 'prepared');
       if (casterOf(c) === 'third' && !r) leveled = null;
+      const psm = profaneSoul(c) ? profaneSoulMagic(c.levels) : null;
+      if (psm) (leveled = psm.known), (mode = 'known');
       const mine = sh.spells.filter((s) => s.cls === c.name);
       const lv = mine.filter((s) => s.level > 0);
       const counted = mode === 'prepared' && b === 'wizard' ? lv.filter((s) => s.prepared) : mode === 'prepared' && !['cleric', 'druid', 'paladin', 'artificer'].includes(b) ? lv : mode === 'prepared' ? lv.filter((s) => s.prepared) : lv;
-      return { cls: c.name, cantrips: row?.c ?? null, leveled, mode: b === 'wizard' ? 'spellbook' : mode, haveCantrips: mine.length - lv.length, haveLeveled: counted.length };
+      return { cls: c.name, cantrips: psm?.cantrips ?? row?.c ?? null, leveled, mode: b === 'wizard' ? 'spellbook' : mode, haveCantrips: mine.length - lv.length, haveLeveled: counted.length };
     });
 }
 
@@ -810,6 +823,7 @@ const RES: Record<string, [label: string, kind: 'uses' | 'die' | 'plus' | 'ft' |
   unarmored_movement: ['Unarmored Movement', 'ft'], unarmored_movement_bonus: ['Unarmored Movement', 'ft'], aura_range: ['Aura range', 'ft'],
   sneak_attack: ['Sneak Attack', 'die'], sorcery_points: ['Sorcery Points', 'uses', 'long'], metamagic_known: ['Metamagic options', 'n'],
   invocations_known: ['Eldritch Invocations', 'n'], eldritch_invocations: ['Eldritch Invocations', 'n'], arcane_recovery_levels: ['Arcane Recovery (slot levels)', 'n'],
+  'Hemocraft Die': ['Hemocraft die', 'die'], 'Blood Curses Known': ['Blood curses known', 'n'],
   'Infusions Known': ['Infusions known', 'n'], 'Infused Items': ['Infused items', 'n'],
 };
 
@@ -827,7 +841,8 @@ export function resources(sh: Sheet, classes: RClass[]): Resource[] {
       let value = '';
       let max = 0;
       if (kind === 'die') {
-        if (v && typeof v === 'object') value = `${(v as any).dice_count}d${(v as any).dice_value}`;
+        if (typeof v === 'string' && /^\d*d\d+$/.test(v)) value = v;
+        else if (v && typeof v === 'object') value = `${(v as any).dice_count}d${(v as any).dice_value}`;
         else if (Number(v) > 0) value = `d${v}`;
       } else {
         const num = Number(v);
@@ -842,6 +857,18 @@ export function resources(sh: Sheet, classes: RClass[]): Resource[] {
       const r2024 = c.slug.endsWith('-2024');
       const rr = rest === 'short' && r2024 && ['channel_divinity_charges', 'wild_shape_uses', 'second_wind_uses'].includes(k) ? 'long' : rest ?? '';
       out.push({ key, label: `${label} (${c.name})`, value, max, used: Math.min(max, sh.resUsed[key] ?? 0), rest: rr as Resource['rest'] });
+    }
+    if (baseSlug(c) === 'blood-hunter') {
+      const L = c.levels;
+      const bm = L >= 17 ? 4 : L >= 13 ? 3 : L >= 6 ? 2 : 1;
+      const key = `${c.slug}:blood_maledict`;
+      out.push({ key, label: `Blood Maledict (${c.name})`, value: String(bm), max: bm, used: Math.min(bm, sh.resUsed[key] ?? 0), rest: 'short' });
+      if (/mutant/i.test(c.subclass) && L >= 3) {
+        const mk = `${c.slug}:mutagens`;
+        const mut = L >= 15 ? 3 : L >= 7 ? 2 : 1;
+        out.push({ key: mk, label: `Mutagens created (${c.name})`, value: String(mut), max: mut, used: Math.min(mut, sh.resUsed[mk] ?? 0), rest: 'short' });
+        out.push({ key: `${c.slug}:formulas`, label: `Formulas known (${c.name})`, value: String(L >= 18 ? 8 : L >= 15 ? 7 : L >= 11 ? 6 : L >= 7 ? 5 : 4), max: 0, used: 0, rest: '' });
+      }
     }
     if (arc.length) out.push({ key: `${c.slug}:arcanum`, label: `Mystic Arcanum (${c.name})`, value: arc.map((l) => `${ord(l)}`).join(', '), max: 0, used: 0, rest: '' });
   }

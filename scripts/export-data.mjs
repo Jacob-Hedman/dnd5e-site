@@ -193,8 +193,11 @@ function classBuild(r) {
   const skills = skillChoice(choices);
   const other = choices.filter((t) => skillChoice([t]) === null || /tool|instrument/i.test(t));
   const m = d.multiclassing ?? {};
-  const reqList = m.prerequisites ?? m.prerequisite_options?.from?.options ?? [];
-  const req = reqList.map((x) => [x.ability_score?.index, x.minimum_score]).filter((x) => x[0]);
+  const pairs = (l) => (l ?? []).map((x) => [x.ability_score?.index, x.minimum_score]).filter((x) => x[0]);
+  const both = m.prerequisites && m.prerequisite_options;
+  const req = pairs(m.prerequisites ?? m.prerequisite_options?.from?.options);
+  // Blood Hunter: INT 13 and (STR or DEX 13).
+  const alt = both ? pairs(m.prerequisite_options.from.options) : undefined;
   const mcSkills = (m.proficiency_choices ?? []).filter((c) => (c.from?.options ?? []).some((o) => /^Skill:/.test(o.item?.name ?? '')));
   return {
     profs,
@@ -202,7 +205,8 @@ function classBuild(r) {
     other,
     mc: {
       req,
-      any: !!m.prerequisite_options,
+      any: !both && !!m.prerequisite_options,
+      ...(alt ? { alt } : {}),
       profs: (m.proficiencies ?? []).map((p) => p.name.replace(/^Tool:\s*/, '')),
       skills: mcSkills.length ? { n: mcSkills[0].choose, from: mcSkills[0].from.options.map((o) => o.item.name.replace(/^Skill:\s*/, '')) } : null,
     },
