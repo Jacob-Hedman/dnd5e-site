@@ -19,7 +19,8 @@ const feats = (fs: any[] | null | undefined) =>
 export const GET: APIRoute = () => {
   const classes = loadFull('class').map((c: any) => ({
     slug: c.slug, name: c.name, rs: c.rs, hit_die: c.hit_die, spellcasting: c.spellcasting, casting_ability: c.casting_ability,
-    saves: c.saves, subclass_level: c.subclass_level, features: feats(c.features),
+    saves: c.saves, subclass_level: c.subclass_level, features: feats(c.features), build: c.build,
+    levels: (c.levels ?? []).map((l: any) => ({ c: l.cantrips, k: l.known, p: l.prepared, x: l.extra ?? {} })),
   }));
   const subclasses = loadFull('subclass').map((s: any) => ({ slug: s.slug, name: s.name, rs: s.rs, cls: s.cls?.slug ?? '', source: s.source, features: feats(s.features) }));
   const species = loadFull('species').map((s: any) => ({
@@ -29,7 +30,10 @@ export const GET: APIRoute = () => {
   const backgrounds = loadFull('background').map((b: any) => ({
     slug: b.slug, name: b.name, rs: b.rs, source: b.source, skills: b.skills, tools: b.tools, languages: b.languages, ability_options: b.ability_options, feat: b.feat,
   }));
-  const featList = loadFull('feat').map((f: any) => ({ slug: f.slug, name: f.name, rs: f.rs, source: f.source, category: f.category, prerequisite: f.prerequisite, t: plain(f.html, 900) }));
+  const featList = loadFull('feat').map((f: any) => ({
+    slug: f.slug, name: f.name, rs: f.rs, source: f.source, category: f.category, prerequisite: f.prerequisite, repeatable: !!f.repeatable, t: plain(f.html, 900),
+    ab: plain(f.html, 99999).match(/Increase (?:your|one)[^.]*\./i)?.[0] ?? '',
+  }));
   const spells = loadFull('spell').map((s: any) => ({ slug: s.slug, name: s.name, rs: s.rs, level: s.level, school: s.school, classes: (s.classes ?? []).map((c: any) => c.slug), source: s.source }));
   const equipment = loadFull('equipment')
     .filter((e: any) => ['weapon', 'armor', 'shield', 'gear', 'tool'].includes(e.category))

@@ -164,6 +164,51 @@ const put = (kind, full, index) => {
   });
 };
 
+
+// What a class grants when a character takes it (the sheet's level-up): proficiencies, the skill choice,
+// and the multiclass prerequisites and proficiencies. The Artificer has no structured data in the DB.
+const SKILL_NAMES = ['Acrobatics', 'Animal Handling', 'Arcana', 'Athletics', 'Deception', 'History', 'Insight', 'Intimidation', 'Investigation', 'Medicine', 'Nature', 'Perception', 'Performance', 'Persuasion', 'Religion', 'Sleight of Hand', 'Stealth', 'Survival'];
+const NUMW = { one: 1, two: 2, three: 3, four: 4, five: 5 };
+function skillChoice(lines) {
+  for (const t of lines ?? []) {
+    const m = /choose\s+(any\s+)?(\d|one|two|three|four|five)\b/i.exec(t);
+    if (!m) continue;
+    const n = NUMW[m[2].toLowerCase()] ?? Number(m[2]);
+    const from = SKILL_NAMES.filter((s) => t.includes(s));
+    if (from.length || m[1]) return { n, from: from.length ? from : SKILL_NAMES };
+  }
+  return null;
+}
+const ARTIFICER = {
+  profs: ['Light Armor', 'Medium Armor', 'Shields', 'Simple Weapons', "Thieves' Tools", "Tinker's Tools"],
+  skills: { n: 2, from: ['Arcana', 'History', 'Investigation', 'Medicine', 'Nature', 'Perception', 'Sleight of Hand'] },
+  other: ["One type of artisan's tools of your choice"],
+  mc: { req: [['int', 13]], any: false, profs: ['Light Armor', 'Medium Armor', 'Shields', "Thieves' Tools", "Tinker's Tools"], skills: null },
+};
+function classBuild(r) {
+  if (r.slug === 'artificer') return ARTIFICER;
+  const d = JSON.parse(r.data || '{}');
+  const profs = (d.proficiencies ?? []).filter((p) => !/^Saving Throw/i.test(p)).map((p) => p.replace(/^Tool:\s*/, ''));
+  const choices = (d.proficiency_choices ?? []).map((t) => t.replace(/â€™/g, '’'));
+  const skills = skillChoice(choices);
+  const other = choices.filter((t) => skillChoice([t]) === null || /tool|instrument/i.test(t));
+  const m = d.multiclassing ?? {};
+  const reqList = m.prerequisites ?? m.prerequisite_options?.from?.options ?? [];
+  const req = reqList.map((x) => [x.ability_score?.index, x.minimum_score]).filter((x) => x[0]);
+  const mcSkills = (m.proficiency_choices ?? []).filter((c) => (c.from?.options ?? []).some((o) => /^Skill:/.test(o.item?.name ?? '')));
+  return {
+    profs,
+    skills,
+    other,
+    mc: {
+      req,
+      any: !!m.prerequisite_options,
+      profs: (m.proficiencies ?? []).map((p) => p.name.replace(/^Tool:\s*/, '')),
+      skills: mcSkills.length ? { n: mcSkills[0].choose, from: mcSkills[0].from.options.map((o) => o.item.name.replace(/^Skill:\s*/, '')) } : null,
+    },
+  };
+}
+
 // classes
 for (const r of all('SELECT * FROM class ORDER BY name, ruleset')) {
   const levels = all('SELECT * FROM class_level WHERE class_slug = ? AND ruleset = ? ORDER BY level', r.slug, r.ruleset).map((l) => ({
@@ -197,6 +242,7 @@ for (const r of all('SELECT * FROM class ORDER BY name, ruleset')) {
     levels,
     features,
     subclasses,
+    build: classBuild(r),
   };
   put('class', full, {
     sub: [`d${r.hit_die}`, r.primary_ability, r.spellcasting && r.spellcasting !== 'none' ? `${r.spellcasting} caster` : null].filter(Boolean).join(' · '),

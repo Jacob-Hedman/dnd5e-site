@@ -57,3 +57,25 @@
 .s5-both { margin-left: 8px; white-space: nowrap; }
 .s5-ban-acts { display: inline-flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
 .cs-banner small { display: block; }
+
+/* building: level up/down, choices, resources, spell limits */
+.s5-lvcell { white-space: nowrap; }
+.s5-lvcell .cs-num { width: 3.2em; }
+.s5-lvb { padding: 2px 7px; margin-left: 4px; font: 600 12px var(--font-mono); }
+.s5-from { font: 500 10px var(--font-mono); color: var(--color-faint); text-transform: uppercase; letter-spacing: .04em; }
+.s5-grants { list-style: none; margin: 6px 0 14px; padding: 0; display: grid; gap: 4px; }
+.s5-grants li { display: flex; gap: 10px; align-items: baseline; border-bottom: 1px solid var(--color-border, #ddd); padding: 4px 0; font-size: 14px; }
+.s5-grants li span { color: var(--color-faint); font: 500 12px var(--font-mono); flex: 1; }
+.s5-grants li .s5-x { margin-left: auto; }
+.s5-res { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: end; margin-top: 12px; }
+.s5-resv b { font: 600 18px var(--font-mono); display: block; }
+.s5-lim { margin: 10px 0; }
+.s5-over { color: var(--color-red); font-weight: 700; }
+.s5-full { font-weight: 700; }
+.s5-lvl { display: grid; gap: 10px; min-width: min(560px, 80vw); }
+.s5-lvl p { margin: 0; }
+.s5-fs { border: 2px solid #000; padding: 8px 12px 10px; margin: 0; }
+.s5-fs legend { font: 600 12px var(--font-mono); text-transform: uppercase; letter-spacing: .05em; padding: 0 6px; }
+.s5-fs select, .s5-fs input.cs-num { margin: 2px 4px; }
+.s5-skillpick { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 2px 12px; }
+.s5-dlgf select { width: 100%; }
