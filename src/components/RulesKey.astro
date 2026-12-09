@@ -1,0 +1,10 @@
+---
+// The key to rules-text highlighting, with the switch that turns it off (remembered per browser).
+import { highlightRules } from '../lib/rules';
+const sample = highlightRules('2d6 · DC 15 Dexterity saving throw · frightened · advantage · fire damage · +1 bonus · bonus action');
+---
+
+<div class="rkey">
+  <label class="ctbox"><input type="checkbox" data-hl-toggle checked /> Highlight rules</label>
+  <p class="rkey-l" set:html={sample} />
+</div>

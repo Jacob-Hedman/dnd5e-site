@@ -10,6 +10,7 @@
 // The database is opened read-only and must say meta.edition = '5e': this site never reads 3.5 data.
 // Both rulesets are exported. A 2014 entry keeps its slug; a 2024 entry gets "-2024" (fireball,
 // fireball-2024), so the two never collide and a link always names the rules it means.
+import { tagsFor, textOf } from './tags.mjs';
 import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { Marked } from 'marked';
@@ -116,7 +117,27 @@ const out = {}; // kind -> { full: [], index: [] }
 // The browse index keeps the 3.5 Codex's shape (browse.ts and the search palette read it as is):
 // { slug, name, kind, sub, desc, source, content_type, license, facets: { field: [values] }, cl? }.
 const RULES_LABEL = { 2014: '2014 rules', 2024: '2024 rules' };
+// Derived tags (scripts/tags.mjs): which of them each kind files under, as browse filters and on its page.
+const TAGGED = {
+  spell: ['theme', 'damage', 'save', 'condition', 'attack'],
+  magic_item: ['theme', 'damage', 'save', 'condition'],
+  monster: ['damage', 'save', 'condition'],
+  feat: ['theme'],
+  class_option: ['theme'],
+  subclass: ['theme', 'damage'],
+  species: ['theme'],
+  background: ['theme'],
+};
+// Every piece of HTML in a record (body, higher levels, traits, features, actions …).
+const htmlOf = (v, depth = 0) =>
+  depth > 3 || v == null ? '' : typeof v === 'string' ? '' : Array.isArray(v) ? v.map((x) => htmlOf(x, depth + 1)).join(' ')
+    : Object.entries(v).map(([k, x]) => (typeof x === 'string' && (k === 'html' || k === 'higher') ? x : typeof x === 'object' ? htmlOf(x, depth + 1) : '')).join(' ');
 const put = (kind, full, index) => {
+  if (TAGGED[kind]) {
+    const tags = tagsFor(kind, full.name, textOf(htmlOf(full)));
+    full.tags = Object.fromEntries(TAGGED[kind].map((f) => [f, tags[f]]).filter(([, v]) => v.length));
+    for (const [f, v] of Object.entries(full.tags)) index[f] = v;
+  }
   (out[kind] ??= { full: [], index: [] }).full.push({ kind, ...full });
   const { sub, desc, cl, ...fields } = index;
   const facets = { rules: [RULES_LABEL[full.rs]] };
@@ -323,11 +344,24 @@ for (const r of all('SELECT * FROM equipment ORDER BY name, ruleset')) {
 }
 
 // magic items
-for (const r of all('SELECT * FROM magic_item ORDER BY name, ruleset')) {
+// "Wondrous Items" -> "Wondrous item", "Weapons" -> "Weapon" (some wiki pages use the plural).
+const itemType = (s) =>
+  s
+    ? s
+        .replace(/^wondrous items?\b/i, 'Wondrous item')
+        .replace(/^(weapon|ring|rod|staff|wand|potion|scroll|armor)s\b/i, (m, a) => cap(a.toLowerCase()))
+        .replace(/^staves\b/i, 'Staff')
+    : s;
+// The first line of most item texts repeats the type and rarity ("Wondrous item, uncommon (requires attunement)").
+const TYPE_LINE = /^<p>(?:<em>)?(?:wondrous|weapon|armou?r|ring|rod|staff|wand|potion|scroll|ammunition)[^<]{0,140}?(?:common|uncommon|rare|legendary|artifact|varies|rarity)[^<]{0,80}(?:<\/em>)?<\/p>\s*/i;
+for (const r0 of all('SELECT * FROM magic_item ORDER BY name, ruleset')) {
+  const r = { ...r0, item_type: itemType(r0.item_type) };
   const att = r.attunement ? `requires attunement${r.attunement_by ? ` ${r.attunement_by}` : ''}` : null;
+  const b = base(r);
+  b.html = b.html.replace(TYPE_LINE, '');
   put(
     'magic_item',
-    { ...base(r), item_type: r.item_type, rarity: r.rarity, attunement: att },
+    { ...b, item_type: r.item_type, rarity: r.rarity, attunement: att },
     {
       sub: [r.item_type, r.rarity, att].filter(Boolean).join(', '),
       type: r.item_type ? cap(r.item_type.replace(/\s*\(.*$/, '')) : null,
@@ -349,7 +383,10 @@ const crText = (cr) => (cr === 0.125 ? '1/8' : cr === 0.25 ? '1/4' : cr === 0.5 
 for (const r of all('SELECT * FROM monster ORDER BY name, ruleset')) {
   const d = data(r);
   const scores = ['strength', 'dexterity', 'constitution', 'intelligence', 'wisdom', 'charisma'].map((k) => ({ k: k.slice(0, 3).toUpperCase(), v: d[k], m: signed(mod(d[k] ?? 10)) }));
+  // Walking speed first, as in a printed stat block ("40 ft., climb 40 ft., fly 80 ft.").
+  const SPEED_ORDER = ['walk', 'burrow', 'climb', 'fly', 'swim', 'hover'];
   const speed = Object.entries(d.speed ?? {})
+    .sort(([a], [b]) => (SPEED_ORDER.indexOf(a) + 99) % 99 - (SPEED_ORDER.indexOf(b) + 99) % 99)
     .map(([k, v]) => (k === 'walk' ? v : k === 'hover' ? 'hover' : `${k} ${v}`))
     .join(', ');
   const profs = (d.proficiencies ?? []).map((p) => ({ name: p.proficiency?.name ?? '', v: p.value }));
