@@ -45,7 +45,8 @@
 .s5-x:hover { background: var(--color-red); color: #fff; }
 .s5-scroll { overflow-x: auto; }
 .s5-attacks { min-width: 900px; }
-.s5-inv { min-width: 860px; }
+.s5-inv { width: 100%; }
+.s5-inv td:nth-child(2) { width: auto; }
 .s5-attacks td:nth-child(4), .s5-inv td:nth-child(4), .s5-inv td:nth-child(5), .s5-inv td:nth-child(7) { width: 62px; }
 .s5-feat { border-bottom: 1px solid var(--color-soft); padding: 6px 0; display: grid; gap: 4px; }
 .s5-feat-h { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1.2fr) minmax(0, .7fr) auto; gap: 4px; }
@@ -273,3 +274,72 @@ tr:hover td .s5-fxb, td .s5-fxb:focus-visible { opacity: 1; }
 .s5-idesc { display: grid; grid-template-columns: minmax(0, 1fr) 110px; gap: 6px; margin-top: 4px; }
 @media (max-width: 760px) { .s5-idesc { grid-template-columns: minmax(0, 1fr); } }
 .s5-inote { font: 400 13px/1.45 var(--font-sans); }
+
+/* ---------------------------------------------------------------- dense lists (as on the 3.5 sheet) */
+/* Features and talents flow in two columns on wide screens; each row is one line (name · source · uses) with its text under it. */
+.s5-feats { columns: 2 26rem; column-gap: 28px; }
+.s5-feats > .s5-feat { break-inside: avoid; padding: 3px 0; gap: 2px; }
+.is-play .s5-feats .s5-feat-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.s5-fsrc { font: 500 11px var(--font-mono); color: var(--color-faint); text-transform: uppercase; letter-spacing: .03em; }
+.s5-fuses { margin-left: auto; font: 700 12px var(--font-mono); border: 1px solid #000; padding: 0 5px; white-space: nowrap; }
+.s5-feat-e { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1.2fr) minmax(0, .9fr) auto; gap: 4px; align-items: center; }
+.s5-feats .s5-rt p { margin: 0 0 2px; }
+.s5-feats .s5-rt { font-size: 14px; line-height: 1.35; }
+/* Play: long text folds to two lines; a click on it (or Expand all) unfolds it. */
+.is-play .s5-feats:not(.is-open) .s5-feat:not(.is-open) .s5-rt { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; cursor: zoom-in; }
+.is-play .s5-feats:not(.is-open) .s5-feat:not(.is-open) .s5-rt p { display: inline; }
+.is-play .s5-feats:not(.is-open) .s5-feat:not(.is-open) .s5-rt p + p::before { content: ' '; }
+.is-play .s5-feats .s5-feat.is-open .s5-rt { cursor: zoom-out; }
+.s5-feat.is-heading { border-bottom: 2px solid #000; padding-top: 10px; break-after: avoid; }
+.s5-feat.is-heading .s5-feat-h { display: flex; align-items: center; gap: 6px; }
+.s5-feat.is-heading .s5-fname { text-transform: uppercase; font-weight: 800 !important; }
+.s5-feat.is-heading .s5-edit.s5-fname { flex: 1; }
+.s5-ltools { display: flex; gap: 12px; align-items: center; margin: 6px 0; flex-wrap: wrap; }
+.s5-ffind { flex: 0 1 280px; }
+.s5-ffind input { width: 100%; }
+.s5-linkbtn { background: none; border: 0; padding: 0; font: 600 12px var(--font-mono); text-decoration: underline; cursor: pointer; color: inherit; }
+/* Row tools: ↑ ↓ × in Edit mode, faded until the row is pointed at (3.5's .cs-row-tools). */
+.s5-rtools { display: inline-flex; gap: 2px; white-space: nowrap; }
+.s5-rtools button { width: 24px; height: 24px; border: 1px solid #000; background: #fff; cursor: pointer; font: 700 12px var(--font-mono); padding: 0; }
+.s5-rtools button:hover { background: #000; color: #fff; }
+.s5-rtools button[data-del]:hover { background: var(--color-red); border-color: var(--color-red); }
+@media (hover: hover) {
+  .s5-rtools { opacity: .25; transition: opacity .12s; }
+  :is(tr, .s5-feat):is(:hover, :focus-within) .s5-rtools { opacity: 1; }
+}
+.s5-tc { width: 1%; white-space: nowrap; }
+/* Equipment: one short line per item; the editor folds away under "Details". */
+.s5-inv td { padding-top: 3px; padding-bottom: 3px; }
+.s5-inv .cs-num { max-width: 64px; }
+.s5-idet { margin-top: 2px; }
+.s5-idet > summary { cursor: pointer; font: 600 11px var(--font-mono); text-transform: uppercase; color: var(--color-faint); list-style: none; }
+.s5-idet > summary::before { content: '▸ '; }
+.s5-idet[open] > summary::before { content: '▾ '; }
+.s5-idet[open] { border-left: 3px solid #000; padding: 4px 0 6px 8px; margin: 4px 0; }
+/* Numbers typed over by hand. */
+.s5-ov.is-ov, .s5-ov:not(:placeholder-shown) { background: #fff4d6; }
+output.is-typed { text-decoration: underline wavy #b07d00; text-underline-offset: 3px; }
+/* The calculation card. */
+.s5-cc { position: absolute; z-index: 60; max-width: 320px; background: #fff; color: #000; border: 2px solid #000; box-shadow: 4px 4px 0 rgba(0, 0, 0, .2); padding: 8px 10px; font: 400 13px/1.35 var(--font-sans); pointer-events: none; }
+.s5-cc-h { display: flex; justify-content: space-between; gap: 12px; margin: 0 0 4px; font: 700 12px var(--font-mono); text-transform: uppercase; }
+.s5-cc-h b { font-size: 16px; }
+.s5-cc table { border-collapse: collapse; width: 100%; }
+.s5-cc td { font: 700 13px var(--font-mono); text-align: right; padding: 1px 8px 1px 0; white-space: nowrap; vertical-align: top; }
+.s5-cc th { font-weight: 400; text-align: left; padding: 1px 0; }
+.s5-cc-ov { margin: 0 0 4px; padding: 3px 6px; background: #fff4d6; font-size: 12px; }
+@media (max-width: 760px) {
+  .s5-feat-e { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .s5-feat-e .s5-fname { grid-column: 1 / -1; }
+  .s5-inv .cs-num { max-width: none; }
+}
+@media print { .s5-cc, .s5-rtools, .s5-ltools { display: none !important; } }
+/* Equipment columns sized to their content: the item name takes the room, nothing else stretches. */
+@media (min-width: 761px) {
+  .s5-inv { table-layout: auto; }
+  .s5-inv th { text-align: left; }
+  .s5-inv td.s5-c, .s5-inv th:first-child, .s5-inv th:nth-child(3) { width: 1%; white-space: nowrap; }
+  .s5-inv td:nth-child(4), .s5-inv td:nth-child(5) { width: 64px; }
+  .s5-inv .s5-use { display: inline-flex; flex-direction: row; align-items: center; gap: 5px; }
+  .s5-inv .s5-itemc input[data-f$=".name"] { max-width: 460px; }
+}
+.is-play .s5-inv td { padding-top: 2px; padding-bottom: 2px; }

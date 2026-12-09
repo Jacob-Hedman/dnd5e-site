@@ -13,9 +13,10 @@ import { highlightRules } from '../lib/rules-core';
 import {
   ABILITIES, AB_NAME, SKILLS, SKILL_BY_NAME, normalize, derive, signed, itemFromCodex,
   planLevel, applyLevel, splitOptions, backgroundSkills, SPECIES_SKIP, removeLevel, featAbility, prereqProblems, speciesBonuses, setGrant, spellLimits, resources, restResources, granted, fxFor, fxKeys, magicItemFromCodex,
-  type Sheet, type Derived, type Effect, type EffMod, type Item, type Attack, type Ab, type Grant, type RClass, type RSub,
+  type Sheet, type Derived, type Feature, type Effect, type EffMod, type Item, type Attack, type Ab, type Grant, type RClass, type RSub,
 } from '../lib/sheet5e';
 import { gi } from '../lib/gameicons';
+import { evalText, formulaVars, hasFormula } from '../lib/formula5e';
 import { api, ask, esc, getPin, setPin, when, ApiError, closedWith, clearClosed, type Loaded } from './api';
 
 interface Rules {
@@ -69,6 +70,10 @@ export function initSheet5e() {
   let conflict = false;
   let timer = 0;
   const dynSig = new Map<string, string>();
+  // What is unfolded, kept across redraws: feature lists (Expand all), single feature rows, item details.
+  const openLists = new Set<string>();
+  const openRows = new Set<string>();
+  const openItems = new Set<number>();
 
   // ------------------------------------------------------------------------------------------ fields
   const inp = (path: string, t: 'num' | 'text' | 'onum' = 'text', extra = '') => {
@@ -78,9 +83,17 @@ export function initSheet5e() {
   const chk = (path: string, extra = '') => `<input type="checkbox" data-f="${path}" data-t="bool"${getAt(sh, path) ? ' checked' : ''} ${extra} />`;
   /** Rules text: highlighted (dice, actions, conditions with glossary cards…) in Play, a plain textarea in Edit. */
   const rtext = (path: string, rows = 2) => {
-    const v = String(getAt(sh, path) ?? '');
+    const v = fml(String(getAt(sh, path) ?? ''));
     return `${v.trim() ? `<div class="s5-rt">${v.split(/\n+/).map((p) => `<p>${highlightRules(p, { rs: sh.ruleset, seen: new Set() })}</p>`).join('')}</div>` : ''}${area(path, rows)}`;
   };
+  /** [[formulas]] worked out from the current numbers (src/lib/formula5e.ts). */
+  const fml = (t: string) => (hasFormula(t) ? evalText(t, formulaVars(sh, d ?? derive(sh))) : t);
+  /** A number typed over by hand (sh.overrides); empty = the calculation. */
+  const ovr = (key: string, label: string) =>
+    `<input class="cs-num s5-ov" data-ov="${key}" inputmode="numeric" placeholder="auto" value="${sh.overrides[key] ?? ''}" aria-label="${esc(label)} set by hand" title="Type a number to set ${esc(label)} by hand. Clear it to use the calculation again." />`;
+  /** Edit-mode row tools: move up, move down, remove. */
+  const tools = (list: string, i: number) =>
+    `<span class="s5-rtools s5-edit"><button type="button" data-mv="${list}.${i}.-1" aria-label="Move up" title="Move up">↑</button><button type="button" data-mv="${list}.${i}.1" aria-label="Move down" title="Move down">↓</button><button type="button" data-del="${list}" data-i="${i}" aria-label="Remove" title="Remove">×</button></span>`;
   const area = (path: string, rows = 3) => `<textarea data-f="${path}" data-t="text" rows="${rows}">${esc(getAt(sh, path))}</textarea>`;
   const sel = (path: string, opts: [string, string][]) => {
     const v = String(getAt(sh, path));
@@ -231,22 +244,23 @@ export function initSheet5e() {
   <td class="s5-c">${g.saves[a] ? `<input type="checkbox" checked disabled title="From ${esc(g.saves[a])}" aria-label="${AB_NAME[a]} save proficiency, from ${esc(g.saves[a])}" />` : chk(`saves.${a}`, `aria-label="${AB_NAME[a]} save proficiency"`)}</td>
   <td class="s5-roll">${rollo(`saves.${a}`, `${AB_NAME[a]} save`)}${fxb(`save:${a}`, `${AB_NAME[a]} saves`)}</td>
   <td class="s5-edit">${inp(`abilities.${a}.base`, 'num', `class="cs-num" aria-label="${AB_NAME[a]} base score"`)}</td><td class="s5-edit">${inp(`abilities.${a}.bonus`, 'num', `class="cs-num" aria-label="${AB_NAME[a]} other bonus"`)}</td>
-  <td class="s5-o s5-edit" title="${esc(fromAb(a))}">${g.ab[a] ? signed(g.ab[a]) : '—'}</td></tr>`,
+  <td class="s5-o s5-edit" title="${esc(fromAb(a))}">${g.ab[a] ? signed(g.ab[a]) : '—'}</td><td class="s5-edit">${ovr(`saves.${a}`, `${AB_NAME[a]} save`)}</td></tr>`,
     ).join('');
     const skills = SKILLS.map(
       ([k, name, a]) => `<tr><td class="s5-roll">${rollo(`skills.${k}`, name)}</td><td class="s5-sk">${esc(name)} <small>${a.toUpperCase()}</small>${g.skills[k] ? ` <small class="s5-from" title="From ${esc(g.skills[k].from)}">${g.skills[k].expert ? 'expert' : 'prof'} · ${esc(g.skills[k].from)}</small>` : ''}</td>
-  <td class="s5-c">${sel(`skills.${k}`, [['0', '—'], ['1', 'Prof'], ['2', 'Expert']])}</td><td class="s5-edit">${inp(`skillMisc.${k}`, 'num', 'class="cs-num" aria-label="Misc"')}</td><td>${fxb(`skill:${k}`, name)}</td></tr>`,
+  <td class="s5-c">${sel(`skills.${k}`, [['0', '—'], ['1', 'Prof'], ['2', 'Expert']])}</td><td class="s5-edit">${inp(`skillMisc.${k}`, 'num', 'class="cs-num" aria-label="Misc"')}</td><td class="s5-edit">${ovr(`skills.${k}`, name)}</td><td>${fxb(`skill:${k}`, name)}</td></tr>`,
     ).join('');
     return sec(
       '02',
       'Abilities & skills',
       `<p class="s5-key">The <b>bold numbers</b> are what you add to the d20: a Strength check is d20 + <b>Check</b>, a Strength saving throw d20 + <b>Save</b>, a skill d20 + its <b>Roll</b>. Tap one to roll it. A spell or item that changes a number (“+2 Strength”, “advantage on Stealth”) goes in an effect: press ± next to that number.</p>
 <div class="s5-two">
-<div><table class="cs-t s5-abil"><thead><tr><th></th><th>Score</th><th>Check</th><th title="Proficient in this saving throw">Prof</th><th>Save</th><th class="s5-edit" title="Rolled or point-buy score">Base</th><th class="s5-edit" title="Any other permanent bonus">Other</th><th class="s5-edit" title="From race, background, Ability Score Improvements and feats">Choices</th></tr></thead><tbody>${abil}</tbody></table>
+<div><table class="cs-t s5-abil"><thead><tr><th></th><th>Score</th><th>Check</th><th title="Proficient in this saving throw">Prof</th><th>Save</th><th class="s5-edit" title="Rolled or point-buy score">Base</th><th class="s5-edit" title="Any other permanent bonus">Other</th><th class="s5-edit" title="From race, background, Ability Score Improvements and feats">Choices</th><th class="s5-edit" title="Set the save by hand; empty = calculated">Save set</th></tr></thead><tbody>${abil}</tbody></table>
 <div class="cs-row s5-mini s5-edit">${lab('Save misc', inp('saveMisc', 'num'))}<label class="cs-check">${chk('joat')}<span>Jack of All Trades (half proficiency on other checks)</span></label></div>
 <p class="cs-hint" data-dyn="abhint"></p>
-<dl class="s5-pass"><div><dt>Passive Perception</dt><dd>${out('passive.perception')}</dd></div><div><dt>Passive Investigation</dt><dd>${out('passive.investigation')}</dd></div><div><dt>Passive Insight</dt><dd>${out('passive.insight')}</dd></div></dl></div>
-<div><table class="cs-t s5-skills"><thead><tr><th>Roll</th><th>Skill</th><th>Prof</th><th class="s5-edit">Misc</th><th></th></tr></thead><tbody>${skills}</tbody></table></div>
+<dl class="s5-pass"><div><dt>Passive Perception</dt><dd>${out('passive.perception')}</dd></div><div><dt>Passive Investigation</dt><dd>${out('passive.investigation')}</dd></div><div><dt>Passive Insight</dt><dd>${out('passive.insight')}</dd></div></dl>
+<div class="cs-row s5-mini s5-edit">${lab('Passive Perception set', ovr('passive.perception', 'Passive Perception'))}${lab('Passive Investigation set', ovr('passive.investigation', 'Passive Investigation'))}${lab('Passive Insight set', ovr('passive.insight', 'Passive Insight'))}</div></div>
+<div><table class="cs-t s5-skills"><thead><tr><th>Roll</th><th>Skill</th><th>Prof</th><th class="s5-edit">Misc</th><th class="s5-edit" title="Set the bonus by hand; empty = calculated">Set</th><th></th></tr></thead><tbody>${skills}</tbody></table></div>
 </div>`,
     );
   };
@@ -264,7 +278,9 @@ export function initSheet5e() {
   ${lab('AC set by hand', inp(`${c}.acOverride`, 'onum', 'placeholder="auto"'))}
   ${lab('Initiative', `<output class="s5-bigout" data-o="init" data-sg></output>`)}
   ${lab('Init misc', inp(`${c}.initMisc`, 'num'))}
+  ${lab('Init set by hand', ovr('init', 'Initiative'))}
   ${lab('Speed (ft)', inp(`${c}.speed`, 'num'))}
+  ${lab('Speed set by hand', ovr('speed', 'Speed'))}
 </div>
 <div class="cs-row s5-hp">
   ${lab('Current HP', inp(`${c}.hp`, 'num', 'class="cs-big"'))}
@@ -301,7 +317,7 @@ export function initSheet5e() {
   <td>${inp(`attacks.${i}.extra`, 'text', 'placeholder="2d6 fire" aria-label="Extra damage"')}</td>
   <td class="s5-o">${out(`attacks.${i}.dmg`)}</td>
   <td>${inp(`attacks.${i}.notes`)}</td>
-  <td>${del('attacks', i)}</td>
+  <td class="s5-tc">${tools('attacks', i)}</td>
 </tr>`,
       )
       .join('');
@@ -330,10 +346,7 @@ export function initSheet5e() {
       .join('');
     const tal = sh.talents
       .map(
-        (f, i) => `<div class="s5-feat">
-  <div class="s5-feat-h">${f.slug ? `<span class="s5-fname">${link('option', f.slug, f.name)}</span>` : inp(`talents.${i}.name`, 'text', 'class="s5-fname" aria-label="Talent" placeholder="Talent"')}${inp(`talents.${i}.source`, 'text', 'placeholder="Kind (mutagen, psionic…)" aria-label="Kind"')}${inp(`talents.${i}.uses`, 'text', 'placeholder="Uses" aria-label="Uses"')}${del('talents', i)}</div>
-  ${rtext(`talents.${i}.text`)}
-</div>`,
+        (f, i) => featRow('talents', i, 'Kind (mutagen, psionic…)', 'Talent'),
       )
       .join('');
     return sec(
@@ -344,25 +357,39 @@ ${lists || '<p class="s5-empty">No spells yet.</p>'}
 <div class="cs-adds"><button type="button" class="cmp-btn cs-primary" data-pick="spell">+ Spell from the Codex</button><button type="button" class="cmp-btn" data-add="spells">+ Custom spell</button></div>
 <p class="cs-hint">The tick marks a prepared spell.</p>
 <h3 class="s5-lv">Talents</h3>
-${tal || '<p class="s5-empty">No talents yet. Talents are special abilities that are not spells: mutagens, blood curses, invocations, psionics and other odd powers.</p>'}
-<div class="cs-adds"><button type="button" class="cmp-btn cs-primary" data-pick="option">+ Talent from the Codex</button><button type="button" class="cmp-btn" data-add="talents">+ Custom talent</button></div>`,
+${tal ? listTools('talents', 'Find a talent') + `<div class="s5-feats${openLists.has('talents') ? ' is-open' : ''}" data-flist="talents">${tal}</div>` : ''}${tal ? '' : '<p class="s5-empty">No talents yet. Talents are special abilities that are not spells: mutagens, blood curses, invocations, psionics and other odd powers.</p>'}
+<div class="cs-adds"><button type="button" class="cmp-btn cs-primary" data-pick="option">+ Talent from the Codex</button><button type="button" class="cmp-btn" data-add="talents">+ Custom talent</button><button type="button" class="cmp-btn s5-edit" data-add="talents" data-heading>+ Heading</button></div>`,
     );
   };
+
+  /** One feature or talent: a dense line (name · source · uses) with its rules text under it; headings group rows (as on the 3.5 sheet). */
+  const featRow = (list: 'features' | 'talents', i: number, srcPh: string, what: string) => {
+    const f = sh[list][i] as Feature & { slug?: string };
+    if (f.heading)
+      return `<div class="s5-feat is-heading" data-frow><div class="s5-feat-h"><b class="s5-fname s5-playonly">${esc(f.name || 'Heading')}</b><span class="s5-edit s5-fname">${inp(`${list}.${i}.name`, 'text', 'placeholder="Heading" aria-label="Heading"')}</span>${tools(list, i)}</div></div>`;
+    const name = f.slug ? link('option', f.slug, f.name) : esc(f.name || `Unnamed ${what.toLowerCase()}`);
+    const uses = fml(f.uses);
+    return `<div class="s5-feat${openRows.has(`${list}.${i}`) ? ' is-open' : ''}" data-frow="${list}.${i}">
+  <div class="s5-feat-h s5-playonly"><b class="s5-fname">${name}</b>${f.source ? `<small class="s5-fsrc">${esc(f.source)}</small>` : ''}${uses ? `<span class="s5-fuses">${esc(uses)}</span>` : ''}</div>
+  <div class="s5-feat-e s5-edit">${f.slug ? `<span class="s5-fname">${name}</span>` : inp(`${list}.${i}.name`, 'text', `class="s5-fname" aria-label="${what}" placeholder="${what}"`)}${inp(`${list}.${i}.source`, 'text', `placeholder="${esc(srcPh)}" aria-label="Source"`)}${inp(`${list}.${i}.uses`, 'text', 'placeholder="Uses, e.g. [[pb]]/long rest" aria-label="Uses"')}${tools(list, i)}</div>
+  ${rtext(`${list}.${i}.text`)}
+</div>`;
+  };
+  /** Find box and Expand all over a feature list. */
+  const listTools = (list: string, ph: string) =>
+    `<div class="s5-ltools"><label class="cs-filter s5-ffind"><input type="search" data-ffind="${list}" placeholder="${esc(ph)}" aria-label="${esc(ph)}" autocomplete="off" /></label><button type="button" class="s5-linkbtn s5-playonly" data-fexpand="${list}" aria-pressed="${openLists.has(list)}">${openLists.has(list) ? 'Collapse all' : 'Expand all'}</button></div>`;
 
   const drawFeatures = () => {
     const rows = sh.features
       .map(
-        (f, i) => `<div class="s5-feat">
-  <div class="s5-feat-h">${inp(`features.${i}.name`, 'text', 'class="s5-fname" aria-label="Feature"')}${inp(`features.${i}.source`, 'text', 'placeholder="Source" aria-label="Source"')}${inp(`features.${i}.uses`, 'text', 'placeholder="Uses" aria-label="Uses"')}${del('features', i)}</div>
-  ${rtext(`features.${i}.text`)}
-</div>`,
+        (f, i) => featRow('features', i, 'Source', 'Feature'),
       )
       .join('');
     return sec(
       '07',
       'Features & traits',
-      `${rows || '<p class="s5-empty">No features yet. “Add missing class &amp; race features” fills them in from the Codex.</p>'}
-<div class="cs-adds"><button type="button" class="cmp-btn cs-primary" data-pick="feat">+ Feat from the Codex</button><button type="button" class="cmp-btn" data-add="features">+ Feature</button></div>
+      `${rows ? listTools('features', 'Find a feature or trait') + `<div class="s5-feats${openLists.has('features') ? ' is-open' : ''}" data-flist="features">${rows}</div>` : ''}${rows ? '' : '<p class="s5-empty">No features yet. “Add missing class &amp; race features” fills them in from the Codex.</p>'}
+<div class="cs-adds"><button type="button" class="cmp-btn cs-primary" data-pick="feat">+ Feat from the Codex</button><button type="button" class="cmp-btn" data-add="features">+ Feature</button><button type="button" class="cmp-btn s5-edit" data-add="features" data-heading>+ Heading</button></div>
 ${drawChoices()}
 <div class="s5-profs">${lab('Armor', area('profs.armor', 2))}${lab('Weapons', area('profs.weapons', 2))}${lab('Tools', area('profs.tools', 2))}${lab('Languages', area('profs.languages', 2))}</div>
 ${drawGrantedProfs()}`,
@@ -425,16 +452,19 @@ ${lab('Damage dice', inp(`attacks.${j}.damage`, 'text', 'placeholder="1d8"'))}${
         .join('');
       return `<tr class="${active && it.mods.length ? 'is-active' : ''}">
   <td class="s5-c"><label class="s5-use">${chk(`inventory.${i}.equipped`, `aria-label="${use}"`)}<span>${use}</span></label></td>
-  <td class="s5-itemc"><span class="s5-iname s5-playonly">${it.slug ? link(it.kind === 'magic' ? 'magic' : 'equipment', it.slug, it.name) : esc(it.name || 'Unnamed item')}</span><span class="s5-edit">${inp(`inventory.${i}.name`, 'text', `placeholder="Item name" aria-label="Item name" data-oldname="${esc(it.name)}"`)}${it.slug ? `<small class="s5-src">Your copy of ${link(it.kind === 'magic' ? 'magic' : 'equipment', it.slug, 'the Codex entry')}: edit anything; the Codex stays as it is.</small>` : ''}</span>
+  <td class="s5-itemc"><span class="s5-iname s5-playonly">${it.slug ? link(it.kind === 'magic' ? 'magic' : 'equipment', it.slug, it.name) : esc(it.name || 'Unnamed item')}</span><span class="s5-edit">${inp(`inventory.${i}.name`, 'text', `placeholder="Item name" aria-label="Item name" data-oldname="${esc(it.name)}"`)}</span>
     ${it.mods.length ? `<span class="s5-ifx${active ? '' : ' is-off'}" title="${active ? 'Applies now' : it.attune && !it.attuned ? 'Applies once attuned and worn' : 'Applies while worn'}">${esc(fxText(it.mods))}</span>` : ''}
     ${it.kind === 'armor' || it.kind === 'shield' ? `<span class="s5-iac">AC ${esc(it.ac || (it.kind === 'shield' ? '+2' : '—'))}${it.acBonus ? ` ${signed(it.acBonus)}` : ''}</span>` : ''}
-    <div class="s5-edit s5-imods">${mods}<div class="s5-fx-f">${it.kind === 'armor' || it.kind === 'shield' ? lab('Base AC', inp(`inventory.${i}.ac`, 'text', 'placeholder="14 + Dex (max 2)"')) + lab('Magic +AC', inp(`inventory.${i}.acBonus`, 'num', 'class="cs-num"')) : ''}<button type="button" class="cmp-btn" data-addimod="${i}">+ Effect</button>${it.kind === 'weapon' || it.kind === 'magic' ? `<button type="button" class="cmp-btn" data-mkatk="${i}">${sh.attacks.some((a) => a.name === it.name) ? '+ Another attack' : '+ Use as attack'}</button>` : ''}<label class="cs-check">${chk(`inventory.${i}.attune`)}<span>Needs attunement</span></label>${sel(`inventory.${i}.kind`, [['gear', 'Gear'], ['weapon', 'Weapon'], ['armor', 'Armor'], ['shield', 'Shield'], ['magic', 'Magic item']])}</div></div>
+    <details class="s5-edit s5-idet" data-idet="${i}"${openItems.has(i) ? ' open' : ''}><summary>Details, effects${it.kind === 'weapon' || it.kind === 'magic' ? ', attack' : ''}${it.kind === 'armor' || it.kind === 'shield' ? ', AC' : ''}</summary>
+    ${it.slug ? `<small class="s5-src">Your copy of ${link(it.kind === 'magic' ? 'magic' : 'equipment', it.slug, 'the Codex entry')}: edit anything; the Codex stays as it is.</small>` : ''}
+    <div class="s5-imods">${mods}<div class="s5-fx-f">${it.kind === 'armor' || it.kind === 'shield' ? lab('Base AC', inp(`inventory.${i}.ac`, 'text', 'placeholder="14 + Dex (max 2)"')) + lab('Magic +AC', inp(`inventory.${i}.acBonus`, 'num', 'class="cs-num"')) : ''}<button type="button" class="cmp-btn" data-addimod="${i}">+ Effect</button>${it.kind === 'weapon' || it.kind === 'magic' ? `<button type="button" class="cmp-btn" data-mkatk="${i}">${sh.attacks.some((a) => a.name === it.name) ? '+ Another attack' : '+ Use as attack'}</button>` : ''}<label class="cs-check">${chk(`inventory.${i}.attune`)}<span>Needs attunement</span></label>${sel(`inventory.${i}.kind`, [['gear', 'Gear'], ['weapon', 'Weapon'], ['armor', 'Armor'], ['shield', 'Shield'], ['magic', 'Magic item']])}</div></div>
     ${atkEdit(it)}
-    ${it.notes ? `<div class="s5-inote s5-playonly">${highlightRules(it.notes, { rs: sh.ruleset, seen: new Set() })}</div>` : ''}<div class="s5-edit s5-idesc">${lab('Description, notes, enchantments', area(`inventory.${i}.notes`, 2))}${lab('Cost', inp(`inventory.${i}.cost`, 'text', 'placeholder="15 gp"'))}</div></td>
+    <div class="s5-idesc">${lab('Description, notes, enchantments', area(`inventory.${i}.notes`, 2))}${lab('Cost', inp(`inventory.${i}.cost`, 'text', 'placeholder="15 gp"'))}</div></details>
+    ${it.notes ? `<div class="s5-inote s5-playonly">${highlightRules(fml(it.notes), { rs: sh.ruleset, seen: new Set() })}</div>` : ''}</td>
   <td class="s5-c">${it.attune ? `<label class="s5-use">${chk(`inventory.${i}.attuned`, 'aria-label="Attuned"')}<span>Attuned</span></label>` : ''}</td>
   <td>${inp(`inventory.${i}.qty`, 'num', 'class="cs-num" aria-label="Quantity"')}</td>
   <td>${inp(`inventory.${i}.weight`, 'num', 'class="cs-num" aria-label="Weight each (lb)"')}</td>
-  <td class="s5-edit">${del('inventory', i)}</td>
+  <td class="s5-edit s5-tc">${tools('inventory', i)}</td>
 </tr>`;
     };
     const groups = GROUPS.map(([title, use, kinds]) => {
@@ -539,6 +569,7 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
     setT('[data-o-speed2]', `${d.speed} ft`);
     root.querySelectorAll<HTMLElement>('[data-o-speed2]').forEach((e) => markFx(e, 'speed'));
     root.querySelectorAll<HTMLElement>('[data-o]').forEach((o) => markFx(o, o.dataset.o!));
+    root.querySelectorAll<HTMLElement>('[data-o]').forEach((o) => o.classList.toggle('is-typed', o.dataset.o! in d.typed));
     setT('[data-o-dc2]', d.casting.length ? [...new Set(d.casting.map((c) => c.dc))].join(' / ') : '—');
     hero();
     const att = q('[data-o-att]');
@@ -833,8 +864,110 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
   }
 
   // ------------------------------------------------------------------------------------------ input
+  // ------------------------------------------------------------------------------------------ calculation card
+  // As on the 3.5 sheet: point at a number (or tap one that is not a roll button) to see how it is made,
+  // term by term, with the effects that count and whether it was typed over by hand.
+  const cc = document.createElement('div');
+  cc.className = 's5-cc';
+  cc.id = 's5-cc';
+  cc.setAttribute('role', 'tooltip');
+  cc.hidden = true;
+  document.body.append(cc);
+  let ccAt: HTMLElement | null = null;
+  let ccTimer = 0;
+  const ccKey = (el: HTMLElement) => el.dataset.o ?? el.querySelector<HTMLElement>('output[data-o]')?.dataset.o ?? '';
+  const ccHtml = (key: string) => {
+    const ps = d?.parts[key];
+    if (!ps?.length) return '';
+    const v = getAt(d, key);
+    const sg = /^(mods|saves|skills|init|attacks|casting\.\d+\.attack)/.test(key);
+    const fmt = (x: number, first: boolean) => (first && !sg ? String(x) : signed(x));
+    const typed = d.typed[key];
+    const label = ps.length && root.querySelector<HTMLElement>(`[data-o="${key}"]`)?.closest('[data-roll-name]')?.getAttribute('data-roll-name');
+    return `<p class="s5-cc-h"><span>${esc(label || key.replace(/^skills\./, '').replace(/[._]/g, ' '))}</span><b>${typeof v === 'number' ? (sg ? signed(v) : v) : esc(String(v))}</b></p>${
+      typed != null ? `<p class="s5-cc-ov">Set by hand. The calculation gives <b>${sg ? signed(typed) : typed}</b>; clear the field in Edit mode to use it.</p>` : ''
+    }<table>${ps.map((x, i) => `<tr><td>${fmt(x.value, i === 0)}</td><th>${esc(x.label)}</th></tr>`).join('')}</table>`;
+  };
+  const ccShow = (el: HTMLElement) => {
+    const html = ccHtml(ccKey(el));
+    if (!html) return ccHide();
+    ccAt = el;
+    cc.innerHTML = html;
+    cc.hidden = false;
+    el.setAttribute('aria-describedby', cc.id);
+    const r = el.getBoundingClientRect();
+    const w = cc.offsetWidth, h = cc.offsetHeight;
+    const left = Math.max(8, Math.min(window.innerWidth - w - 8, r.left + r.width / 2 - w / 2));
+    const top = r.bottom + 6 + h > window.innerHeight && r.top - h - 6 > 0 ? r.top - h - 6 : r.bottom + 6;
+    cc.style.left = `${left + window.scrollX}px`;
+    cc.style.top = `${top + window.scrollY}px`;
+  };
+  const ccHide = () => {
+    clearTimeout(ccTimer);
+    ccAt?.removeAttribute('aria-describedby');
+    ccAt = null;
+    cc.hidden = true;
+  };
+  const ccTarget = (t: EventTarget | null) => (t as HTMLElement | null)?.closest?.<HTMLElement>('output[data-o], [data-roll]') ?? null;
+  root.addEventListener('pointerover', (e) => {
+    if (e.pointerType !== 'mouse') return;
+    const el = ccTarget(e.target);
+    if (!el || el === ccAt) return;
+    clearTimeout(ccTimer);
+    ccTimer = window.setTimeout(() => ccShow(el), 350);
+  });
+  root.addEventListener('pointerout', (e) => {
+    const el = ccTarget(e.target);
+    if (el && !el.contains(e.relatedTarget as Node)) ccHide();
+  });
+  root.addEventListener('focusin', (e) => {
+    const el = ccTarget(e.target);
+    if (el?.matches('[data-roll]') && (e.target as HTMLElement).matches(':focus-visible')) ccShow(el);
+  });
+  root.addEventListener('focusout', () => ccHide());
+  root.addEventListener('click', (e) => {
+    const o = (e.target as HTMLElement).closest<HTMLElement>('output[data-o]');
+    if (o && !o.closest('button')) {
+      if (ccAt === o) ccHide();
+      else ccShow(o);
+    } else if (ccAt && !ccAt.matches('[data-roll]')) ccHide();
+  });
+  window.addEventListener('scroll', () => ccAt && ccHide(), { passive: true });
+
+  form.addEventListener('toggle', (e) => {
+    const det = e.target as HTMLDetailsElement;
+    if (!det.matches?.('[data-idet]')) return;
+    const i = Number(det.dataset.idet);
+    if (det.open) openItems.add(i);
+    else openItems.delete(i);
+  }, true);
   form.addEventListener('input', (e) => {
     const el = e.target as HTMLInputElement;
+    // Find box over a feature list: hides rows that do not match (headings stay while a row under them matches).
+    const ff = el.dataset.ffind;
+    if (ff) {
+      const q = el.value.trim().toLowerCase();
+      const rows = [...form.querySelectorAll<HTMLElement>(`[data-flist="${ff}"] > .s5-feat`)];
+      let head: HTMLElement | null = null, any = false;
+      const close = () => { if (head) head.hidden = !!q && !any; };
+      for (const r of rows) {
+        if (r.classList.contains('is-heading')) { close(); head = r; any = false; continue; }
+        const hit = !q || (r.textContent ?? '').toLowerCase().includes(q) || [...r.querySelectorAll('input, textarea')].some((x) => (x as HTMLInputElement).value.toLowerCase().includes(q));
+        r.hidden = !hit;
+        if (hit) any = true;
+      }
+      close();
+      return;
+    }
+    // A number typed over by hand.
+    const ov = el.dataset.ov;
+    if (ov) {
+      const v = el.value.trim();
+      if (v === '' || !Number.isFinite(Number(v))) delete sh.overrides[ov];
+      else sh.overrides[ov] = Number(v);
+      el.classList.toggle('is-ov', ov in sh.overrides);
+      return changed();
+    }
     const path = el.dataset.f;
     if (!path || el.type === 'checkbox' || el.tagName === 'SELECT') return;
     setField(el, path);
@@ -899,11 +1032,52 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
         inventory: { name: '' },
         effects: { name: '', until: 'long', mods: [{ target: 'ac', kind: 'bonus', value: 1 }] },
       };
+      if (t.closest('[data-heading]')) blank[add] = { name: '', heading: true };
       const n = normalize({ [add]: [blank[add]] }) as any;
       const wasFull = add === 'classes' && sh.combat.hp === d.hpMax && sh.combat.hpMaxOverride === null;
       (sh as any)[add].push(n[add][0]);
       if (wasFull) sh.combat.hp = derive(sh).hpMax;
       return changed(true);
+    }
+    // ↑ ↓ on a row: move it in its list (features, talents, attacks, items). Open item details move with it.
+    const mv = t.closest<HTMLElement>('[data-mv]')?.dataset.mv;
+    if (mv) {
+      const [list, si, sdir] = mv.split('.');
+      const arr = (sh as any)[list] as unknown[];
+      const i = Number(si), j = i + Number(sdir);
+      if (!Array.isArray(arr) || j < 0 || j >= arr.length) return;
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+      if (list === 'inventory') {
+        const a = openItems.has(i), b = openItems.has(j);
+        openItems.delete(i); openItems.delete(j);
+        if (a) openItems.add(j);
+        if (b) openItems.add(i);
+      }
+      changed(true);
+      form.querySelector<HTMLElement>(`[data-mv="${list}.${j}.${sdir}"]`)?.focus();
+      return;
+    }
+    const fx2 = t.closest<HTMLElement>('[data-fexpand]')?.dataset.fexpand;
+    if (fx2) {
+      if (openLists.has(fx2)) openLists.delete(fx2);
+      else openLists.add(fx2);
+      for (const k of [...openRows]) if (k.startsWith(`${fx2}.`)) openRows.delete(k);
+      const box = form.querySelector(`[data-flist="${fx2}"]`);
+      box?.classList.toggle('is-open', openLists.has(fx2));
+      box?.querySelectorAll('.s5-feat.is-open').forEach((x) => x.classList.remove('is-open'));
+      t.closest('[data-fexpand]')!.textContent = openLists.has(fx2) ? 'Collapse all' : 'Expand all';
+      t.closest('[data-fexpand]')!.setAttribute('aria-pressed', String(openLists.has(fx2)));
+      return;
+    }
+    // Play: a click on a feature's text unfolds it (or folds it again); links and glossary terms work as before.
+    const frt = t.closest<HTMLElement>('.s5-feat .s5-rt');
+    if (frt && root.classList.contains('is-play') && !t.closest('a, button, [data-term], [tabindex]')) {
+      const row = frt.closest<HTMLElement>('[data-frow]')!;
+      const k = row.dataset.frow!;
+      row.classList.toggle('is-open');
+      if (row.classList.contains('is-open')) openRows.add(k);
+      else openRows.delete(k);
+      return;
     }
     const fe = t.closest<HTMLElement>('[data-fx-end]')?.dataset.fxEnd;
     if (fe != null) {
