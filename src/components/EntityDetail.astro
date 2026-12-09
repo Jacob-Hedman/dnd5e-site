@@ -116,7 +116,7 @@ const TAG_LABEL: [string, string][] = [['damage', 'Damage'], ['save', 'Saving th
 const tagRows = TAG_LABEL.map(([f, label]) => [label, f, (rec.tags?.[f] ?? []) as string[]] as const).filter(([, , v]) => v.length);
 ---
 
-<article class:list={['file', `kind-${k}`]}>
+<article class:list={['file', `kind-${k}`]} data-rk={k} data-rn={`${rec.name}${rec.rs === '2024' ? ' (2024)' : ''}`}>
   <section class:list={['file-hd', { 'is-class': k === 'class' }]}>
     <div class="file-l">
       <nav class="crumbs" aria-label="Breadcrumb">

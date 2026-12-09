@@ -119,9 +119,11 @@ const EXTRA = [
     <script>
       import { initRules } from '../scripts/rules';
       import { inscribe, bindKeys } from '../scripts/sigil';
+      import { recordPage } from '../scripts/recent';
       document.addEventListener('astro:page-load', initRules);
       document.addEventListener('astro:page-load', () => {
         bindKeys();
+        recordPage();
         document.querySelectorAll('[data-inscribe] svg').forEach((svg) => inscribe(svg));
       });
       const w = window as any;
