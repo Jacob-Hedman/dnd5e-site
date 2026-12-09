@@ -120,7 +120,9 @@ const EXTRA = [
       import { initRules } from '../scripts/rules';
       import { inscribe, bindKeys } from '../scripts/sigil';
       import { recordPage } from '../scripts/recent';
+      import { initAddChar } from '../scripts/addchar';
       document.addEventListener('astro:page-load', initRules);
+      document.addEventListener('astro:page-load', initAddChar);
       document.addEventListener('astro:page-load', () => {
         bindKeys();
         recordPage();
