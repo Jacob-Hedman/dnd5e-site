@@ -711,7 +711,7 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
       ...sh.inventory.filter((i) => i.mods.length && i.equipped && (!i.attune || i.attuned)).map((i) => [i.name, 'Item', -1] as const),
     ];
     const tags = [
-      `<li><small>Prof.</small>${signed(d.pb)}</li>`,
+      `<li title="Proficiency bonus: added to everything you are proficient in"><small>Proficiency</small>${signed(d.pb)}</li>`,
       sh.combat.inspiration ? `<li class="is-gold"><small>Inspiration</small>★</li>` : '',
       ...fx.map(([n, k, i]) => `<li class="is-gold s5-fxtag"><small>${k}</small>${esc(n)}${i >= 0 && !readonly ? `<button type="button" class="s5-fxend" data-fx-end="${i}" title="End this effect" aria-label="End ${esc(n)}">×</button>` : ''}</li>`),
     ];
