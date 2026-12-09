@@ -1,0 +1,383 @@
+---
+// One entry's page. The header (title, file line, badges, at-a-glance facts) is shared; the body
+// depends on the kind: classes get their level table and features, subclasses their features,
+// species their traits and subraces, spells their stat lines and class lists, monsters a stat block.
+// Text arrives as HTML rendered by scripts/export-data.mjs (Markdown from dnd5e-db, HTML escaped).
+import { sectionByKind, sectionCode, GROUP_COLOR, hrefFor } from '../lib/sections';
+import { loadFull } from '../lib/data';
+
+interface Props {
+  rec: any;
+}
+const { rec } = Astro.props;
+const k = rec.kind;
+const section = sectionByKind(k);
+const is2024 = rec.rs === '2024';
+
+// The same entry under the other rules, if there is one.
+const twin = loadFull(k).find((r: any) => r.rs !== rec.rs && r.dbslug === rec.dbslug);
+
+const ord = (n: number) => `${n}${['th', 'st', 'nd', 'rd'][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] || 'th'}`;
+const yes = (b: boolean) => (b ? 'Yes' : 'No');
+
+let head = '';
+let glance: [string, any][] = [];
+if (k === 'class') {
+  glance = [
+    ['Hit die', rec.hit_die ? `d${rec.hit_die}` : ''],
+    ['Primary ability', rec.primary],
+    ['Saving throws', rec.saves.join(', ')],
+    ['Spellcasting', rec.spellcasting && rec.spellcasting !== 'none' ? `${rec.spellcasting} (${rec.casting_ability ?? ''})` : 'None'],
+    ['Subclass at', rec.subclass_level ? `Level ${rec.subclass_level}` : ''],
+  ];
+} else if (k === 'spell') {
+  head = rec.line;
+  glance = [
+    ['Casting time', rec.casting_time],
+    ['Range', rec.range],
+    ['Components', rec.components + (rec.material ? ` (${rec.material})` : '')],
+    ['Duration', (rec.concentration && !/concentration/i.test(rec.duration ?? '') ? 'Concentration, ' : '') + (rec.duration ?? '')],
+  ];
+} else if (k === 'species') {
+  head = rec.parent ? `${rec.parent.name} subrace` : rec.creature_type ?? '';
+  glance = [
+    ['Size', rec.size],
+    ['Speed', rec.speed ? `${rec.speed} ft.` : ''],
+    ['Ability scores', rec.bonuses.join(', ')],
+    ['Darkvision', rec.darkvision ? `${rec.darkvision} ft.` : ''],
+  ];
+} else if (k === 'subclass') {
+  head = rec.cls ? `${rec.cls.name} subclass` : '';
+} else if (k === 'feat') {
+  head = [rec.category ? `${rec.category} feat` : '', rec.repeatable ? 'repeatable' : ''].filter(Boolean).join(' · ');
+  glance = [['Prerequisite', rec.prerequisite || 'None']];
+} else if (k === 'background') {
+  glance = [
+    ['Skills', rec.skills],
+    ['Tools', rec.tools],
+    ['Languages', rec.languages],
+    ['Ability scores', rec.ability_options?.split(',').map((a: string) => a.toUpperCase()).join(', ')],
+    ['Feat', rec.feat],
+  ];
+} else if (k === 'magic_item') {
+  head = [rec.item_type, rec.rarity, rec.attunement && `(${rec.attunement})`].filter(Boolean).join(', ');
+} else if (k === 'equipment') {
+  head = rec.subcategory ?? rec.category ?? '';
+  glance = [
+    ['Cost', rec.cost],
+    ['Weight', rec.weight ? `${rec.weight} lb.` : ''],
+    ['Damage', rec.damage],
+    ['Properties', rec.properties],
+    ['Mastery', rec.mastery],
+    ['Armor class', rec.armor_class],
+    ['Strength', rec.str_req ? `Str ${rec.str_req}` : ''],
+    ['Stealth', rec.stealth_disadvantage ? 'Disadvantage' : ''],
+  ];
+} else if (k === 'class_option') {
+  head = [rec.type, rec.cls?.name].filter(Boolean).join(' · ');
+  glance = [
+    ['Prerequisite', rec.prerequisite],
+    ['Level', rec.level_min ? `${ord(rec.level_min)} level` : ''],
+  ];
+} else if (k === 'monster') {
+  head = rec.line;
+} else if (k === 'rule') {
+  head = rec.chapter ?? '';
+}
+glance = glance.filter(([, v]) => v != null && String(v).trim() !== '');
+
+// Class: features grouped by level, and the level table's extra columns.
+const levels: any[] = k === 'class' ? rec.levels : [];
+const extraCols = k === 'class' ? [...new Set(levels.flatMap((l) => Object.keys(l.extra ?? {})))] : [];
+const hasSlots = levels.some((l) => l.slots && l.slots.some((n: number) => n > 0));
+const slotCols = hasSlots ? Math.max(...levels.map((l) => (l.slots ?? []).reduce((m: number, n: number, i: number) => (n > 0 ? i + 1 : m), 0))) : 0;
+const hasPact = levels.some((l) => l.pact);
+const has = (f: string) => levels.some((l) => l[f] != null && l[f] !== 0);
+const colLabel = (c: string) => c.replace(/_/g, ' ').replace(/\b\w/g, (m) => m.toUpperCase());
+const cell = (v: any) => (v == null || v === '' ? '—' : typeof v === 'object' ? Object.values(v).join('/') : String(v));
+const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+
+const longestWord = Math.max(1, ...String(rec.name).split(/[\s\-–—/]+/).map((w) => w.length));
+const code = `${sectionCode(k)}-${rec.rs}`;
+const features = rec.features ?? [];
+---
+
+<article class:list={['file', `kind-${k}`]}>
+  <section class:list={['file-hd', { 'is-class': k === 'class' }]}>
+    <div class="file-l">
+      <nav class="crumbs" aria-label="Breadcrumb">
+        <a href="/">Codex</a><span aria-hidden="true">/</span>
+        {section && <a href={`/${section.route}`}>{section.label}</a>}
+        <span aria-hidden="true">/</span><span aria-current="page">{rec.name}</span>
+      </nav>
+      <div class="fileline" style={`--c:${GROUP_COLOR[section?.group ?? 'Rules']}`}>
+        <span>File {code}</span>
+        <span class="hot">{section?.singular}</span>
+        <span class:list={{ warn: is2024 }}>{is2024 ? '2024 rules' : '2014 rules'}</span>
+        <span class="dim">{rec.source}</span>
+      </div>
+      <h1 class="board" data-t={rec.name} style={`--lw:${longestWord}`}>{rec.name}</h1>
+      {head && <p class="head">{head}</p>}
+      <div class="badges">
+        <span class="tag" title="Source">{rec.source}</span>
+        {rec.content_type !== 'official' && <span class:list={['tag', { blue: rec.content_type === 'homebrew', yel: rec.content_type === 'third-party' }]}>{rec.content_type}</span>}
+        {rec.license === 'CC-BY-4.0' && <span class="tag green" title="Creative Commons Attribution 4.0">SRD · CC-BY-4.0</span>}
+        {rec.also_in && <span class="tag" title="Also printed in">Also in {rec.also_in}</span>}
+        {twin && <a class="tag tag-link" href={hrefFor(k, twin.slug)}>See the {twin.rs} version →</a>}
+      </div>
+      {
+        glance.length > 0 && (
+          <dl class="glance facts" style="margin-top:16px">
+            {glance.map(([label, v]) => (
+              <div class:list={{ wide: String(v).length > 40 }}>
+                <dt>{label}</dt>
+                <dd>{v}</dd>
+              </div>
+            ))}
+          </dl>
+        )
+      }
+    </div>
+  </section>
+
+  <div class="file-body cols">
+    <div class="file-main">
+      {
+        k === 'monster' ? (
+          <div class="statblock">
+            <dl class="kv">
+              {rec.ac && (<Fragment><dt>Armor Class</dt><dd>{rec.ac}</dd></Fragment>)}
+              {rec.hp && (<Fragment><dt>Hit Points</dt><dd>{rec.hp}</dd></Fragment>)}
+              {rec.speed && (<Fragment><dt>Speed</dt><dd>{rec.speed}</dd></Fragment>)}
+            </dl>
+            <div class="abil sb-abil">
+              {rec.scores.map((s: any) => (
+                <div>
+                  <span>{s.k}</span>
+                  <b>{s.v}</b>
+                  <small>{s.m}</small>
+                </div>
+              ))}
+            </div>
+            <dl class="kv">
+              {[
+                ['Saving Throws', rec.saves],
+                ['Skills', rec.skills],
+                ['Damage Vulnerabilities', rec.vulnerable],
+                ['Damage Resistances', rec.resist],
+                ['Damage Immunities', rec.immune],
+                ['Condition Immunities', rec.cond_immune],
+                ['Senses', rec.senses],
+                ['Languages', rec.languages],
+                ['Challenge', rec.cr],
+                ['Proficiency Bonus', rec.pb],
+              ]
+                .filter(([, v]) => v)
+                .map(([dt, dd]) => (
+                  <Fragment>
+                    <dt>{dt}</dt>
+                    <dd>{dd}</dd>
+                  </Fragment>
+                ))}
+            </dl>
+            {[
+              ['', rec.traits],
+              ['Actions', rec.actions],
+              ['Bonus Actions', rec.bonus_actions],
+              ['Reactions', rec.reactions],
+              ['Legendary Actions', rec.legendary],
+            ]
+              .filter(([, list]) => (list as any[]).length)
+              .map(([title, list]) => (
+                <section class="sb-sec">
+                  {title && <h2 class="subh">{title}</h2>}
+                  <div class="prose-dnd">
+                    {(list as any[]).map((a) => (
+                      <div class="sb-entry">
+                        <b class="sb-name">{a.name}.</b> <Fragment set:html={a.html} />
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              ))}
+          </div>
+        ) : (
+          rec.html && <div class="prose-dnd" set:html={rec.html} />
+        )
+      }
+
+      {k === 'spell' && rec.higher && (
+        <section class="body-block">
+          <h2 class="subh">{is2024 ? 'Using a higher-level spell slot' : 'At higher levels'}</h2>
+          <div class="prose-dnd" set:html={rec.higher} />
+        </section>
+      )}
+
+      {k === 'species' && rec.traits.length > 0 && !rec.html.includes(rec.traits[0].name) && (
+        <section class="body-block">
+          <h2 class="sect-h">Traits</h2>
+          <div class="prose-dnd">
+            {rec.traits.map((t: any) => (
+              <div class="sb-entry">
+                <b class="sb-name">{t.name}.</b> <Fragment set:html={t.html} />
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {k === 'class' && levels.length > 0 && (
+        <section class="body-block" id="levels">
+          <h2 class="sect-h">The {rec.name}<small>level table</small></h2>
+          <div class="prog-wrap">
+            <table class="prog">
+              <thead>
+                <tr>
+                  <th scope="col">Level</th>
+                  <th scope="col">Prof.</th>
+                  <th scope="col" class="sp">Features</th>
+                  {extraCols.map((c) => <th scope="col">{colLabel(c)}</th>)}
+                  {has('cantrips') && <th scope="col">Cantrips</th>}
+                  {has('known') && <th scope="col">Spells known</th>}
+                  {has('prepared') && <th scope="col">Prepared</th>}
+                  {hasPact && <th scope="col">Slots</th>}
+                  {hasPact && <th scope="col">Slot level</th>}
+                  {Array.from({ length: slotCols }, (_, i) => <th scope="col">{ord(i + 1)}</th>)}
+                </tr>
+              </thead>
+              <tbody>
+                {levels.map((l) => (
+                  <tr>
+                    <th scope="row">{ord(l.level)}</th>
+                    <td>+{l.pb}</td>
+                    <td class="sp">{l.features || '—'}</td>
+                    {extraCols.map((c) => <td>{cell(l.extra?.[c])}</td>)}
+                    {has('cantrips') && <td>{cell(l.cantrips)}</td>}
+                    {has('known') && <td>{cell(l.known)}</td>}
+                    {has('prepared') && <td>{cell(l.prepared)}</td>}
+                    {hasPact && <td>{cell(l.pact?.slots)}</td>}
+                    {hasPact && <td>{l.pact ? ord(l.pact.level) : '—'}</td>}
+                    {Array.from({ length: slotCols }, (_, i) => <td>{l.slots?.[i] ? l.slots[i] : '—'}</td>)}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
+      {(k === 'class' || k === 'subclass') && features.length > 0 && (
+        <section class="body-block" id="features">
+          <h2 class="sect-h">{k === 'class' ? 'Class features' : 'Subclass features'}<small>{features.length}</small></h2>
+          {features.map((f: any) => (
+            <section class="feature" id={`f-${slug(f.name)}`}>
+              <h3 class="subh">{f.level ? `Level ${f.level} · ` : ''}{f.name}</h3>
+              <div class="prose-dnd" set:html={f.html} />
+            </section>
+          ))}
+        </section>
+      )}
+    </div>
+
+    <aside class="file-side">
+      {k === 'class' && rec.subclasses.length > 0 && (
+        <section class="side-block">
+          <h2 class="subh">Subclasses <small>{rec.subclasses.length}</small></h2>
+          <ul class="side-list">
+            {rec.subclasses.map((s: any) => (
+              <li>
+                <a class="lnk" href={hrefFor('subclass', s.slug)}>{s.name}</a> <small class="dim">{s.source}</small>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {k === 'class' && rec.spellcasting && rec.spellcasting !== 'none' && (
+        <a class="side-link" href={`/spells?class=${encodeURIComponent(rec.name)}&rules=${encodeURIComponent(`${rec.rs} rules`)}`}>{rec.name} spell list →</a>
+      )}
+      {k === 'subclass' && rec.cls && (
+        <section class="side-block">
+          <h2 class="subh">Class</h2>
+          <a class="tag tag-link" href={hrefFor('class', rec.cls.slug)}>{rec.cls.name}</a>
+        </section>
+      )}
+      {k === 'class_option' && rec.cls && (
+        <section class="side-block">
+          <h2 class="subh">Class</h2>
+          <a class="tag tag-link" href={hrefFor('class', rec.cls.slug)}>{rec.cls.name}</a>
+        </section>
+      )}
+      {k === 'spell' && rec.classes.length > 0 && (
+        <section class="side-block">
+          <h2 class="subh">Spell lists</h2>
+          <div class="badges">{rec.classes.map((c: any) => <a class="tag tag-link" href={hrefFor('class', c.slug)}>{c.name}</a>)}</div>
+        </section>
+      )}
+      {k === 'species' && rec.parent && (
+        <section class="side-block">
+          <h2 class="subh">Subrace of</h2>
+          <a class="tag tag-link" href={hrefFor('species', rec.parent.slug)}>{rec.parent.name}</a>
+        </section>
+      )}
+      {k === 'species' && rec.subraces.length > 0 && (
+        <section class="side-block">
+          <h2 class="subh">Subraces &amp; versions <small>{rec.subraces.length}</small></h2>
+          <ul class="side-list">
+            {rec.subraces.map((s: any) => (
+              <li>
+                <a class="lnk" href={hrefFor('species', s.slug)}>{s.name}</a> <small class="dim">{s.source}</small>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {k === 'species' && rec.versions?.length > 0 && (
+        <section class="side-block">
+          <h2 class="subh">Other book versions</h2>
+          <ul class="side-list">
+            {rec.versions.map((s: any) => (
+              <li>
+                <a class="lnk" href={hrefFor('species', s.slug)}>{s.name}</a> <small class="dim">{s.source}</small>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      <section class="side-block">
+        <h2 class="subh">Source</h2>
+        <dl class="kv">
+          <dt>Book</dt>
+          <dd>{rec.source}</dd>
+          <dt>Rules</dt>
+          <dd>{rec.rs}</dd>
+          <dt>From</dt>
+          <dd>{rec.origin === 'wikidot' ? 'dnd5e.wikidot.com' : rec.origin === 'srd-5.2.1' ? 'SRD 5.2.1' : 'SRD 5.1'}</dd>
+        </dl>
+      </section>
+    </aside>
+  </div>
+</article>
+
+<style>
+  .statblock .kv { margin: 0 0 14px; }
+  .sb-abil { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); border: 2px solid #000; margin: 0 0 14px; }
+  .sb-abil div { display: flex; flex-direction: column; align-items: center; padding: 6px 2px; border-right: 1px solid #000; }
+  .sb-abil div:last-child { border-right: 0; }
+  .sb-abil span { font: 600 11px var(--font-mono); letter-spacing: .06em; }
+  .sb-abil b { font: 800 18px var(--font-sans); }
+  .sb-abil small { font: 500 12px var(--font-mono); color: var(--color-faint); }
+  .sb-sec { margin-top: 18px; }
+  .sb-entry { margin: 0 0 .7em; }
+  .sb-entry :global(p) { display: inline; margin: 0; }
+  .sb-entry :global(p + p) { display: block; margin-top: .5em; }
+  .sb-name { font-style: italic; }
+  .feature { margin: 0 0 22px; }
+  .feature .subh { font-size: 13px; }
+  .side-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 4px; }
+  .dim { color: var(--color-faint); }
+  .side-link { font: 600 13px var(--font-mono); text-transform: uppercase; text-decoration: underline; }
+  .file-main :global(.tbl) { overflow-x: auto; }
+  .file-main :global(.tbl table) { border-collapse: collapse; margin: 12px 0; font-size: 14px; }
+  .file-main :global(.tbl th), .file-main :global(.tbl td) { border: 1px solid #000; padding: 5px 8px; text-align: left; vertical-align: top; }
+  .file-main :global(.tbl th) { background: #000; color: #fff; font: 600 11px var(--font-mono); text-transform: uppercase; letter-spacing: .04em; }
+</style>

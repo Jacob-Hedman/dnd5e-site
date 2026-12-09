@@ -1,0 +1,25 @@
+---
+import Layout from '../../components/Layout.astro';
+import EntityDetail from '../../components/EntityDetail.astro';
+import { SECTIONS, sectionByRoute } from '../../lib/sections';
+import { loadFull } from '../../lib/data';
+
+export function getStaticPaths() {
+  const paths: any[] = [];
+  for (const s of SECTIONS) for (const rec of loadFull(s.kind)) paths.push({ params: { section: s.route, slug: rec.slug }, props: { rec } });
+  return paths;
+}
+
+const { rec } = Astro.props;
+const section = sectionByRoute(Astro.params.section!);
+const description =
+  String(rec.html ?? '')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 155) || `${rec.name}: D&D 5e ${section?.singular ?? ''} (${rec.rs} rules)`;
+---
+
+<Layout title={rec.rs === '2024' ? `${rec.name} (2024)` : rec.name} description={description}>
+  <EntityDetail rec={rec} />
+</Layout>

@@ -1,11 +1,16 @@
 ---
-// The 5e Codex page frame. Started from the 3.5 Codex's Layout (dnd35-site @ 99ea360, one-time copy);
-// the section drawers and global search come back in M3, when there is 5e data to show.
+// The 5e Codex page frame. Started from the 3.5 Codex's Layout (dnd35-site, one-time copy), with the
+// 5e sections in the drawers. No 3.5 data is read here: counts come from this site's src/data/meta.json.
+import Icon from './Icon.astro';
 import '@fontsource-variable/schibsted-grotesk';
 import '@fontsource/ibm-plex-mono/400.css';
 import '@fontsource/ibm-plex-mono/500.css';
 import '@fontsource/ibm-plex-mono/600.css';
 import '../styles/global.css';
+import { ClientRouter } from 'astro:transitions';
+import GlobalSearch from './GlobalSearch.astro';
+import { loadMeta, countFor } from '../lib/data';
+import { SECTIONS, sectionsByGroup, GROUP_COLOR, sectionCode, sectionByKind } from '../lib/sections';
 
 interface Props {
   title?: string;
@@ -15,6 +20,20 @@ const SITE = 'D&D 5e Codex';
 const { title = SITE, description = 'A searchable D&D 5th edition reference: classes, species, feats, spells, items and more.' } = Astro.props;
 const fullTitle = title === SITE ? title : `${title} · ${SITE}`;
 const gate = import.meta.env.PUBLIC_GATE_URL || 'https://codex-gate-7b8.pages.dev';
+const path = Astro.url.pathname.replace(/\/$/, '') || '/';
+const meta = loadMeta();
+const totalEntries = meta.sections.reduce((a, s) => a + s.count, 0);
+const builtDate = String(meta.builtAt ?? '').slice(0, 10);
+const fmt = (n: number) => n.toLocaleString('en-US');
+
+const DRAWERS = ['class', 'subclass', 'species', 'background', 'feat', 'spell', 'magic_item', 'monster'].map((k) => sectionByKind(k)!);
+const isIn = (route: string) => path === `/${route}` || path.startsWith(`/${route}/`);
+const inDrawer = DRAWERS.some((s) => isIn(s.route));
+const groups = sectionsByGroup();
+const EXTRA = [
+  { href: '/about', label: 'About & sources' },
+  { href: `${gate}/__go?to=35`, label: 'Switch to D&D 3.5' },
+];
 ---
 
 <!doctype html>
@@ -27,19 +46,106 @@ const gate = import.meta.env.PUBLIC_GATE_URL || 'https://codex-gate-7b8.pages.de
     <meta name="description" content={description} />
     <meta name="robots" content="noindex, nofollow" />
     <meta name="theme-color" content="#000000" />
+    <ClientRouter />
   </head>
   <body>
     <a href="#main" class="skip">Skip to content</a>
-    <header class="hdr">
+    <header class="hdr" transition:persist="hdr">
       <a class="wordmark" href="/" aria-label="D&D 5e Codex, home"><span class="tri" aria-hidden="true"></span>Codex <small>D&amp;D 5e</small></a>
-      <div class="hdr-r"><a href={gate}>Switch edition</a></div>
+      <button type="button" class="hdr-search" data-search-open aria-keyshortcuts="Control+K /">
+        <Icon name="search" /><span>Query the Codex</span><kbd>/</kbd>
+      </button>
+      <div class="hdr-r"><b>{fmt(totalEntries)}</b> entries · <b>{meta.sources.length}</b> sources</div>
     </header>
-    <main id="main">
+    <nav class="drawers" aria-label="Sections" data-drawers>
+      <div class="drawers-row">
+        {
+          DRAWERS.map((s) => (
+            <a href={`/${s.route}`} style={`--c:${GROUP_COLOR[s.group]}`} aria-current={isIn(s.route) ? 'page' : undefined}>
+              <span class="code">{sectionCode(s.kind)}</span>
+              <b>{s.label.replace(' & Races', '')}</b>
+              <small>{fmt(countFor(meta, s.kind))} filed</small>
+            </a>
+          ))
+        }
+      </div>
+      <details data-current={!inDrawer && path !== '/' ? '' : undefined}>
+        <summary>
+          <span class="code">··</span>
+          <b>All sections</b>
+          <small>{SECTIONS.length} + tools</small>
+        </summary>
+        <div class="allsec">
+          {
+            groups.map((g) => (
+              <section style={`--c:${GROUP_COLOR[g.group]}`}>
+                <h3>{g.group}</h3>
+                {g.sections.map((s) => (
+                  <a href={`/${s.route}`} aria-current={isIn(s.route) ? 'page' : undefined}>
+                    {s.label}
+                    <small>{fmt(countFor(meta, s.kind))}</small>
+                  </a>
+                ))}
+              </section>
+            ))
+          }
+          <section>
+            <h3>Tools</h3>
+            {EXTRA.map((x) => <a href={x.href}>{x.label}</a>)}
+          </section>
+        </div>
+      </details>
+    </nav>
+
+    <main id="main" tabindex="-1">
       <slot />
     </main>
+
     <footer class="ftr">
-      <p>Build {__BUILD_NUMBER__} · {__BUILD_SHA__} · {__BUILD_TIME__}</p>
-      <form method="post" action="/__logout"><button type="submit">Sign out</button></form>
+      <span>
+        <a href="/about">About &amp; sources</a> · Generated from the <a href="https://github.com/Jacob-Hedman/dnd5e-db">dnd5e-db</a> database. Includes SRD 5.1 and 5.2.1 material by Wizards of the Coast (CC-BY-4.0); all other Dungeons &amp; Dragons content is © Wizards of the Coast, shown here for personal reference.
+      </span>
+      <span>{fmt(totalEntries)} entries{builtDate && ` · data ${builtDate}`}</span>
+      <span class="ftr-build" title={`Built ${__BUILD_TIME__}`}>Build {__BUILD_NUMBER__} · {__BUILD_SHA__}</span>
+      <form method="post" action="/__logout" class="ftr-out"><button type="submit" class="lnk">Sign out</button></form>
     </footer>
+
+    <button type="button" id="to-top" aria-label="Back to top"><Icon name="arrow-up" /></button>
+    <GlobalSearch />
+
+    <script>
+      const w = window as any;
+      if (!w.__shellInit) {
+        w.__shellInit = true;
+        const closeDrawer = () => document.querySelectorAll<HTMLDetailsElement>('[data-drawers] details[open]').forEach((d) => (d.open = false));
+        document.addEventListener('click', (e) => {
+          const t = e.target as Element;
+          if (!t.closest('[data-drawers] details') || t.closest('.allsec a')) closeDrawer();
+          if (t.closest('#to-top')) window.scrollTo(0, 0);
+        });
+        document.addEventListener('keydown', (e) => {
+          if (e.key === 'Escape') closeDrawer();
+        });
+        const syncTop = () => document.getElementById('to-top')?.classList.toggle('show', window.scrollY > 700);
+        let echoFrame = 0;
+        const still = matchMedia('(prefers-reduced-motion: reduce)');
+        const syncEcho = () => {
+          echoFrame = 0;
+          const h = document.querySelector<HTMLElement>('.file-hd h1.board');
+          if (!h) return;
+          const e = still.matches ? 0 : Math.min(1, Math.max(0, window.scrollY / 260));
+          h.style.setProperty('--e', e.toFixed(3));
+        };
+        window.addEventListener('scroll', () => { if (!echoFrame) echoFrame = requestAnimationFrame(syncEcho); }, { passive: true });
+        document.addEventListener('astro:page-load', syncEcho);
+        window.addEventListener('scroll', syncTop, { passive: true });
+        document.addEventListener('astro:before-swap', closeDrawer);
+        document.addEventListener('astro:page-load', syncTop);
+      }
+      document.addEventListener('astro:page-load', () => {
+        const d = document.querySelector<HTMLElement>('[data-drawers]');
+        if (d) document.documentElement.style.setProperty('--drw', d.offsetHeight + 'px');
+      });
+    </script>
   </body>
 </html>

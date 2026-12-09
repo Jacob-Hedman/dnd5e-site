@@ -1,0 +1,36 @@
+---
+import Layout from '../components/Layout.astro';
+import { loadMeta } from '../lib/data';
+const meta = loadMeta();
+---
+
+<Layout title="About & sources">
+  <section class="ledger-hd pad">
+    <nav class="crumbs" aria-label="Breadcrumb"><a href="/">Codex</a><span aria-hidden="true">/</span><span aria-current="page">About</span></nav>
+    <div class="ledger-title"><h1 class="board" data-t="About">About</h1></div>
+  </section>
+  <section class="pad prose-dnd" style="padding-block:24px 64px;max-width:72ch">
+    <p>
+      The D&amp;D 5e Codex is a private reference, built from its own database (<a class="lnk" href="https://github.com/Jacob-Hedman/dnd5e-db">dnd5e-db</a>),
+      entirely separate from the 3.5 Codex. Nothing on this site comes from the 3.5 data, and nothing from here goes into it.
+    </p>
+    <h2>Rules</h2>
+    <p>
+      Entries carry the rules they belong to: <b>2014</b> (the 2014 Player's Handbook and the books built on it) or <b>2024</b> (the revised
+      rules). A 2024 entry's address ends in <code>-2024</code>. Every browse page can filter by rules.
+    </p>
+    <h2>Sources</h2>
+    <ul>
+      <li>System Reference Document 5.1 and 5.2.1, through the 5e-bits database.</li>
+      <li>dnd5e.wikidot.com, for the 2014 books beyond the SRD. Unearthed Arcana, homebrew, Plane Shift and DMs Guild material are left out; Tal'Dorei is marked third-party.</li>
+    </ul>
+    <p>
+      <em>This work includes material from the System Reference Document 5.1 and 5.2.1 ("SRD 5.1", "SRD 5.2.1") by Wizards of the Coast LLC,
+      available at https://dndbeyond.com/srd. The SRD is licensed under the Creative Commons Attribution 4.0 International License, available at
+      https://creativecommons.org/licenses/by/4.0/legalcode.</em> All other Dungeons &amp; Dragons content is © Wizards of the Coast, shown here
+      for personal reference only.
+    </p>
+    <h2>{meta.sources.length} sources on file</h2>
+    <ul>{meta.sources.map((s: string) => <li>{s}</li>)}</ul>
+  </section>
+</Layout>
