@@ -44,7 +44,7 @@ export interface Attack { name: string; ability: Ab | 'finesse' | 'spell'; prof:
 export interface Spell { name: string; slug: string; level: number; cls: string; prepared: boolean; notes: string }
 /** A carried item. `mods` apply while it is worn or wielded (equipped), and attuned if it needs attunement (`attune`). */
 export interface Item { name: string; slug: string; kind: 'armor' | 'shield' | 'weapon' | 'gear' | 'magic'; qty: number; weight: number; equipped: boolean; ac: string; acBonus: number; attuned: boolean; attune: boolean; mods: EffMod[]; notes: string; cost: string }
-export interface Feature { name: string; source: string; text: string; uses: string }
+export interface Feature { name: string; source: string; text: string; uses: string; heading?: boolean }
 export interface Talent extends Feature { slug: string }
 /**
  * What a choice gave the character (a class level, the species, the background, a feat, an Ability Score
@@ -109,6 +109,8 @@ export interface Sheet {
   inventory: Item[];
   money: { cp: number; sp: number; ep: number; gp: number; pp: number };
   story: { personality: string; ideals: string; bonds: string; flaws: string; backstory: string; notes: string };
+  /** Numbers typed over by hand ("init", "speed", "saves.dex", "skills.stealth", "passive.perception"); clear to go back to the calculation. */
+  overrides: Record<string, number>;
 }
 
 const n = (v: unknown, d = 0) => {
@@ -184,8 +186,9 @@ export function normalize(raw: any): Sheet {
     })),
     slotsUsed: Array.from({ length: 9 }, (_, i) => Math.max(0, n(r.slotsUsed?.[i]))),
     pactUsed: Math.max(0, n(r.pactUsed)),
-    features: arr(r.features).map((x: any) => ({ name: s(x?.name), source: s(x?.source), text: s(x?.text), uses: s(x?.uses) })),
-    talents: arr(r.talents).map((x: any) => ({ name: s(x?.name), slug: s(x?.slug), source: s(x?.source), text: s(x?.text), uses: s(x?.uses) })),
+    features: arr(r.features).map((x: any) => ({ name: s(x?.name), source: s(x?.source), text: s(x?.text), uses: s(x?.uses), ...(x?.heading ? { heading: true } : {}) })),
+    talents: arr(r.talents).map((x: any) => ({ name: s(x?.name), slug: s(x?.slug), source: s(x?.source), text: s(x?.text), uses: s(x?.uses), ...(x?.heading ? { heading: true } : {}) })),
+    overrides: Object.fromEntries(Object.entries(r.overrides && typeof r.overrides === 'object' ? r.overrides : {}).filter(([, v]) => v !== null && v !== '' && Number.isFinite(Number(v))).map(([k, v]) => [k, Number(v)])),
     effects: arr(r.effects).filter((e: any) => e && typeof e === 'object').map((e: any) => ({
       name: s(e.name), on: e.on !== false, note: s(e.note), mods: normMods(e.mods), until: e.until === 'short' || e.until === 'long' ? e.until : '',
     })),
@@ -332,7 +335,12 @@ export interface Derived {
   /** Active effects by target, after folding: per ability, save, skill and the combat numbers. */
   fx: Record<string, Fx>;
   speed: number;
+  /** How each number is made: its terms, for the calculation card ("saves.dex", "skills.stealth", "init", "ac.total"…). */
+  parts: Record<string, Part[]>;
+  /** Keys whose number was typed over by hand, with what the calculation gives. */
+  typed: Record<string, number>;
 }
+export interface Part { label: string; value: number }
 
 /** Fold the switched-on effects into one record per target ("str", "save:dex", "skill:stealth", "ac"…). */
 export function effectsOf(sh: Sheet): Record<string, Fx> {
@@ -404,13 +412,26 @@ export function derive(sh: Sheet): Derived {
     mods[a] = mod(scores[a]);
   }
   const saves = {} as Record<Ab, number>;
-  for (const a of ABILITIES) saves[a] = mods[a] + (sh.saves[a] || g.saves[a] ? pb : 0) + sh.saveMisc + fb(`save:${a}`, 'save:all');
+  const parts: Record<string, Part[]> = {};
+  const P = (key: string, ...xs: [string, number][]) => (parts[key] = xs.filter(([, v], i) => i === 0 || v !== 0).map(([label, value]) => ({ label, value })));
+  const fxLabel = (...k: string[]) => { const f = fxFor(fx, k); return f.from.length ? `Effects (${f.from.join(', ')})` : 'Effects'; };
+  for (const a of ABILITIES) {
+    P(`scores.${a}`, ['Base', sh.abilities[a].base], ['Other bonus', sh.abilities[a].bonus], ['From choices', g.ab[a]], [fxLabel(a), fx[a]?.bonus ?? 0]);
+    if (fx[a]?.set && fx[a].set >= scores[a]) parts[`scores.${a}`].push({ label: `Set to ${fx[a].set} by an effect`, value: 0 });
+    P(`mods.${a}`, [`(${scores[a]} − 10) ÷ 2`, mods[a]]);
+  }
+  for (const a of ABILITIES) {
+    saves[a] = mods[a] + (sh.saves[a] || g.saves[a] ? pb : 0) + sh.saveMisc + fb(`save:${a}`, 'save:all');
+    P(`saves.${a}`, [`${AB_NAME[a]} modifier`, mods[a]], [`Proficiency${g.saves[a] ? ` (${g.saves[a]})` : ''}`, sh.saves[a] || g.saves[a] ? pb : 0], ['Save misc', sh.saveMisc], [fxLabel(`save:${a}`, 'save:all'), fb(`save:${a}`, 'save:all')]);
+  }
 
   const half = Math.floor(pb / 2);
   const skills: Record<string, number> = {};
   for (const [k, , a] of SKILLS) {
     const p = Math.max(sh.skills[k], g.skills[k] ? (g.skills[k].expert ? 2 : 1) : 0);
-    skills[k] = mods[a] + (p === 2 ? pb * 2 : p === 1 ? pb : sh.joat ? half : 0) + (sh.skillMisc[k] ?? 0) + fb(`skill:${k}`, 'skill:all', `check:${a}`);
+    const pv = p === 2 ? pb * 2 : p === 1 ? pb : sh.joat ? half : 0;
+    skills[k] = mods[a] + pv + (sh.skillMisc[k] ?? 0) + fb(`skill:${k}`, 'skill:all', `check:${a}`);
+    P(`skills.${k}`, [`${AB_NAME[a]} modifier`, mods[a]], [p === 2 ? 'Expertise (2 × proficiency)' : p === 1 ? 'Proficiency' : 'Jack of All Trades (half)', pv], ['Misc', sh.skillMisc[k] ?? 0], [fxLabel(`skill:${k}`, 'skill:all', `check:${a}`), fb(`skill:${k}`, 'skill:all', `check:${a}`)]);
   }
   // Advantage on the check is +5 to its passive score, disadvantage −5.
   const pAdj = (k: string) => {
@@ -419,6 +440,8 @@ export function derive(sh: Sheet): Derived {
   };
   const passive = { perception: 10 + skills.perception + pAdj('perception'), investigation: 10 + skills.investigation + pAdj('investigation'), insight: 10 + skills.insight + pAdj('insight') };
   const init = mods.dex + sh.combat.initMisc + (sh.joat && sh.ruleset === '2014' ? half : 0) + fb('init', 'check:dex');
+  P('init', ['Dex modifier', mods.dex], ['Jack of All Trades (half)', sh.joat && sh.ruleset === '2014' ? half : 0], ['Misc', sh.combat.initMisc], [fxLabel('init', 'check:dex'), fb('init', 'check:dex')]);
+  for (const k of ['perception', 'investigation', 'insight'] as const) P(`passive.${k}`, ['Base', 10], [`${SKILL_NAME(k)} bonus`, skills[k]], ['Advantage +5 / disadvantage −5', pAdj(k)]);
 
   // Armour class: the best of worn armour or the unarmoured options, then shield and magic bonuses.
   const worn = sh.inventory.filter((i) => i.equipped);
@@ -445,9 +468,13 @@ export function derive(sh: Sheet): Derived {
     [base, from] = opts.reduce((b, o) => (o[0] > b[0] ? o : b));
   }
   let total = base;
-  if (shield) total += (parseAc(shield.ac).base || 2) + shield.acBonus;
-  for (const i of worn) if (i !== armor && i !== shield && i.kind !== 'weapon') total += i.acBonus;
+  const acParts: [string, number][] = [[from, base]];
+  if (shield) { total += (parseAc(shield.ac).base || 2) + shield.acBonus; acParts.push([shield.name || 'Shield', (parseAc(shield.ac).base || 2) + shield.acBonus]); }
+  for (const i of worn) if (i !== armor && i !== shield && i.kind !== 'weapon' && i.acBonus) { total += i.acBonus; acParts.push([i.name || 'Item', i.acBonus]); }
   total += sh.combat.acMisc + fb('ac');
+  acParts.push(['Misc', sh.combat.acMisc], [fxLabel('ac'), fb('ac')]);
+  P('ac.total', ...acParts);
+  const acCalc = total;
   if (sh.combat.acOverride !== null) {
     total = sh.combat.acOverride;
     from = 'Set by hand';
@@ -469,6 +496,9 @@ export function derive(sh: Sheet): Derived {
     .filter((c) => c.levels > 0 && casterOf(c) !== 'none' && castAbilityOf(c))
     .map((c) => {
       const a = castAbilityOf(c) as Ab;
+      const i = sh.classes.indexOf(c);
+      P(`casting.${i}.dc`, ['Base', 8], ['Proficiency', pb], [`${AB_NAME[a]} modifier`, mods[a]], [fxLabel('spelldc'), fb('spelldc')]);
+      P(`casting.${i}.attack`, ['Proficiency', pb], [`${AB_NAME[a]} modifier`, mods[a]], [fxLabel('spellatk'), fb('spellatk')]);
       return { cls: c.name, ability: a, dc: 8 + pb + mods[a] + fb('spelldc'), attack: pb + mods[a] + fb('spellatk') };
     });
   const sl = spellSlots(sh.classes, sh.ruleset);
@@ -478,10 +508,11 @@ export function derive(sh: Sheet): Derived {
   if (sl.multiclass) notes.push(`Multiclass spell slots: spellcaster level ${sl.casterLevel}.`);
 
   const spellAb = casting[0]?.ability;
-  const attacks = sh.attacks.map((x) => {
+  const attacks = sh.attacks.map((x, i) => {
     const a: Ab = x.ability === 'finesse' ? (mods.dex > mods.str ? 'dex' : 'str') : x.ability === 'spell' ? spellAb ?? 'int' : x.ability;
     const m = mods[a];
     const toHit = m + (x.prof ? pb : 0) + x.magic + x.misc + fb('attack');
+    P(`attacks.${i}.toHit`, [`${AB_NAME[a]} modifier`, m], ['Proficiency', x.prof ? pb : 0], ['Magic', x.magic], ['Other', x.misc], [fxLabel('attack'), fb('attack')]);
     const add = (x.addMod ? m : 0) + x.magic + fb('damage');
     const main = x.damage ? `${x.damage}${add ? ` ${add > 0 ? '+' : '−'} ${Math.abs(add)}` : ''}${x.type ? ` ${x.type}` : ''}` : '';
     const dmg = [main, x.extra.trim()].filter(Boolean).join(' + ');
@@ -494,12 +525,31 @@ export function derive(sh: Sheet): Derived {
   if (level && sh.header.xp >= (XP_LEVELS[level] ?? Infinity)) notes.push('Enough XP for the next level.');
   if (weight > capacity) notes.push('Carrying more than your capacity.');
 
-  return {
+  P('speed', ['Base speed', sh.combat.speed], [fxLabel('speed'), fb('speed')]);
+  P('hpMax', ['Hit dice (first die in full, then average or rolled)', hpAuto - (mods.con + sh.combat.hpPerLevel) * level], [`Con modifier × ${level}`, mods.con * level], [`Per level × ${level}`, sh.combat.hpPerLevel * level], [fxLabel('hpmax'), fb('hpmax')]);
+  const ret = {
     level, pb, scores, mods, saves, skills, passive, init, ac: { total, from }, hpMax, hitDice, attacks, casting,
     slots: sl.slots, casterLevel: sl.casterLevel, multiclassSlots: sl.multiclass, pact,
     carry: { weight: Math.round(weight * 100) / 100, capacity, push: capacity * 2 }, xpNext, notes, granted: g, fx, speed: Math.max(0, sh.combat.speed + fb('speed')),
+    parts, typed: {} as Record<string, number>,
   };
+  // Typed over by hand: the number shown is the typed one; the card still shows the calculation.
+  if (sh.combat.acOverride !== null) ret.typed['ac.total'] = acCalc;
+  if (sh.combat.hpMaxOverride !== null) ret.typed.hpMax = Math.max(level ? level : 0, hpAuto + fb('hpmax'));
+  for (const [k, v] of Object.entries(sh.overrides ?? {})) {
+    if (!OVERRIDABLE.test(k)) continue;
+    const cur = getPath(ret, k);
+    if (typeof cur !== 'number') continue;
+    ret.typed[k] = cur;
+    setPath(ret, k, v);
+  }
+  return ret;
 }
+/** The numbers that can be typed over in sh.overrides. */
+export const OVERRIDABLE = /^(init|speed|saves\.(str|dex|con|int|wis|cha)|skills\.[a-z_]+|passive\.(perception|investigation|insight))$/;
+const getPath = (o: any, p: string) => p.split('.').reduce((v, k) => (v == null ? v : v[k]), o);
+const setPath = (o: any, p: string, v: unknown) => { const ks = p.split('.'); const l = ks.pop()!; ks.reduce((x, k) => x[k], o)[l] = v; };
+const SKILL_NAME = (k: string) => SKILLS.find((x) => x[0] === k)?.[1] ?? k;
 
 /** What the class gives when it is added from the Codex (its rules entry, as the data files hold it). */
 export function classFromCodex(c: { slug: string; name: string; hit_die?: number; spellcasting?: string; casting_ability?: string | null }, levels = 1): ClassEntry {
