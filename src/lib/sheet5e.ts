@@ -61,6 +61,18 @@ export interface Grant {
   languages?: string[];
 }
 
+/**
+ * A custom effect (a mutagen, a spell on you, a magic item): named, switched on or off, with modifiers.
+ * Targets: an ability ("str"), "check:<ab>" (ability checks), "save:<ab>" / "save:all", "skill:<key>" / "skill:all",
+ * "ac", "init", "speed", "hpmax", "attack", "damage", "spelldc", "spellatk".
+ * Kinds: bonus (+value), set (score at least value; abilities only), adv, dis.
+ */
+export type EffKind = 'bonus' | 'set' | 'adv' | 'dis';
+export interface EffMod { target: string; kind: EffKind; value: number }
+export interface Effect { name: string; on: boolean; mods: EffMod[]; note: string }
+/** What effects do to one target: total bonus, advantage/disadvantage, and the effects behind it. */
+export interface Fx { bonus: number; set: number; adv: boolean; dis: boolean; from: string[] }
+
 export interface Sheet {
   v: 1;
   ruleset: '2014' | '2024';
@@ -84,6 +96,7 @@ export interface Sheet {
   pactUsed: number;
   features: Feature[];
   grants: Grant[];
+  effects: Effect[];
   /** Class resources spent (rages, ki, channel divinity…), by resource key. */
   resUsed: Record<string, number>;
   profs: { armor: string; weapons: string; tools: string; languages: string };
@@ -161,6 +174,12 @@ export function normalize(raw: any): Sheet {
     slotsUsed: Array.from({ length: 9 }, (_, i) => Math.max(0, n(r.slotsUsed?.[i]))),
     pactUsed: Math.max(0, n(r.pactUsed)),
     features: arr(r.features).map((x: any) => ({ name: s(x?.name), source: s(x?.source), text: s(x?.text), uses: s(x?.uses) })),
+    effects: arr(r.effects).filter((e: any) => e && typeof e === 'object').map((e: any) => ({
+      name: s(e.name), on: e.on !== false, note: s(e.note),
+      mods: arr(e.mods).filter((m: any) => m && typeof m === 'object').map((m: any) => ({
+        target: s(m.target) || 'ac', kind: (['bonus', 'set', 'adv', 'dis'].includes(m.kind) ? m.kind : 'bonus') as EffKind, value: n(m.value),
+      })),
+    })),
     grants: arr(r.grants).filter((g: any) => g && typeof g === 'object' && g.src).map(normGrant),
     resUsed: Object.fromEntries(Object.entries(r.resUsed && typeof r.resUsed === 'object' ? r.resUsed : {}).map(([k, v]) => [k, Math.max(0, n(v))])),
     profs: { armor: s(r.profs?.armor), weapons: s(r.profs?.weapons), tools: s(r.profs?.tools), languages: s(r.profs?.languages) },
@@ -301,6 +320,59 @@ export interface Derived {
   notes: string[];
   /** What choices gave: per skill/save the sources, and the proficiency lists. */
   granted: Granted;
+  /** Active effects by target, after folding: per ability, save, skill and the combat numbers. */
+  fx: Record<string, Fx>;
+  speed: number;
+}
+
+/** Fold the switched-on effects into one record per target ("str", "save:dex", "skill:stealth", "ac"…). */
+export function effectsOf(sh: Sheet): Record<string, Fx> {
+  const out: Record<string, Fx> = {};
+  for (const e of sh.effects) {
+    if (!e.on) continue;
+    for (const m of e.mods) {
+      const f = (out[m.target] ??= { bonus: 0, set: 0, adv: false, dis: false, from: [] });
+      if (m.kind === 'bonus') f.bonus += m.value;
+      else if (m.kind === 'set') f.set = Math.max(f.set, m.value);
+      else if (m.kind === 'adv') f.adv = true;
+      else f.dis = true;
+      const label = e.name || 'Effect';
+      if (!f.from.includes(label)) f.from.push(label);
+    }
+  }
+  return out;
+}
+
+/** Several targets that all apply to one roll (a skill: its own, "skill:all", its ability's checks) -> one Fx. */
+export function fxFor(fx: Record<string, Fx>, keys: string[]): Fx {
+  const r: Fx = { bonus: 0, set: 0, adv: false, dis: false, from: [] };
+  for (const k of keys) {
+    const f = fx[k];
+    if (!f) continue;
+    r.bonus += f.bonus;
+    r.set = Math.max(r.set, f.set);
+    r.adv ||= f.adv;
+    r.dis ||= f.dis;
+    for (const x of f.from) if (!r.from.includes(x)) r.from.push(x);
+  }
+  return r;
+}
+
+/** Which effect targets bear on a derived number, by its path on Derived ("saves.dex", "skills.stealth", "ac.total"). */
+export function fxKeys(path: string): string[] {
+  const [a, b] = path.split('.');
+  if (a === 'scores' || a === 'mods') return [b];
+  if (a === 'saves') return [`save:${b}`, 'save:all'];
+  if (a === 'skills' || a === 'passive') {
+    const ab = SKILLS.find(([k]) => k === b)?.[2];
+    return [`skill:${b}`, 'skill:all', ...(ab ? [`check:${ab}`] : [])];
+  }
+  if (path === 'ac.total') return ['ac'];
+  if (a === 'init') return ['init', 'check:dex'];
+  if (a === 'attacks') return ['attack'];
+  if (a === 'speed') return ['speed'];
+  if (a === 'hpMax') return ['hpmax'];
+  return [];
 }
 
 export const signed = (x: number) => (x >= 0 ? `+${x}` : `${x}`);
@@ -312,21 +384,29 @@ export function derive(sh: Sheet): Derived {
   const scores = {} as Record<Ab, number>;
   const mods = {} as Record<Ab, number>;
   const g = granted(sh);
+  const fx = effectsOf(sh);
+  const fb = (...k: string[]) => fxFor(fx, k).bonus;
   for (const a of ABILITIES) {
-    scores[a] = sh.abilities[a].base + sh.abilities[a].bonus + g.ab[a];
+    scores[a] = sh.abilities[a].base + sh.abilities[a].bonus + g.ab[a] + (fx[a]?.bonus ?? 0);
+    if (fx[a]?.set) scores[a] = Math.max(scores[a], fx[a].set);
     mods[a] = mod(scores[a]);
   }
   const saves = {} as Record<Ab, number>;
-  for (const a of ABILITIES) saves[a] = mods[a] + (sh.saves[a] || g.saves[a] ? pb : 0) + sh.saveMisc;
+  for (const a of ABILITIES) saves[a] = mods[a] + (sh.saves[a] || g.saves[a] ? pb : 0) + sh.saveMisc + fb(`save:${a}`, 'save:all');
 
   const half = Math.floor(pb / 2);
   const skills: Record<string, number> = {};
   for (const [k, , a] of SKILLS) {
     const p = Math.max(sh.skills[k], g.skills[k] ? (g.skills[k].expert ? 2 : 1) : 0);
-    skills[k] = mods[a] + (p === 2 ? pb * 2 : p === 1 ? pb : sh.joat ? half : 0) + (sh.skillMisc[k] ?? 0);
+    skills[k] = mods[a] + (p === 2 ? pb * 2 : p === 1 ? pb : sh.joat ? half : 0) + (sh.skillMisc[k] ?? 0) + fb(`skill:${k}`, 'skill:all', `check:${a}`);
   }
-  const passive = { perception: 10 + skills.perception, investigation: 10 + skills.investigation, insight: 10 + skills.insight };
-  const init = mods.dex + sh.combat.initMisc + (sh.joat && sh.ruleset === '2014' ? half : 0);
+  // Advantage on the check is +5 to its passive score, disadvantage −5.
+  const pAdj = (k: string) => {
+    const f = fxFor(fx, fxKeys(`skills.${k}`));
+    return f.adv === f.dis ? 0 : f.adv ? 5 : -5;
+  };
+  const passive = { perception: 10 + skills.perception + pAdj('perception'), investigation: 10 + skills.investigation + pAdj('investigation'), insight: 10 + skills.insight + pAdj('insight') };
+  const init = mods.dex + sh.combat.initMisc + (sh.joat && sh.ruleset === '2014' ? half : 0) + fb('init', 'check:dex');
 
   // Armour class: the best of worn armour or the unarmoured options, then shield and magic bonuses.
   const worn = sh.inventory.filter((i) => i.equipped);
@@ -355,7 +435,7 @@ export function derive(sh: Sheet): Derived {
   let total = base;
   if (shield) total += (parseAc(shield.ac).base || 2) + shield.acBonus;
   for (const i of worn) if (i !== armor && i !== shield && i.kind !== 'weapon') total += i.acBonus;
-  total += sh.combat.acMisc;
+  total += sh.combat.acMisc + fb('ac');
   if (sh.combat.acOverride !== null) {
     total = sh.combat.acOverride;
     from = 'Set by hand';
@@ -367,7 +447,7 @@ export function derive(sh: Sheet): Derived {
     for (let l = 1; l <= c.levels; l++) hpAuto += ci === 0 && l === 1 ? c.hitDie : c.hp[l - 1] > 0 ? Math.min(c.hp[l - 1], c.hitDie) : avgDie(c.hitDie);
   });
   hpAuto += (mods.con + sh.combat.hpPerLevel) * level;
-  const hpMax = sh.combat.hpMaxOverride ?? Math.max(level ? level : 0, hpAuto);
+  const hpMax = sh.combat.hpMaxOverride ?? Math.max(level ? level : 0, hpAuto + fb('hpmax'));
   const dice = new Map<number, number>();
   for (const c of sh.classes) if (c.levels > 0) dice.set(c.hitDie, (dice.get(c.hitDie) ?? 0) + c.levels);
   const hitDice = [...dice.entries()].sort((a, b) => b[0] - a[0]).map(([die, t]) => ({ die, total: t, spent: Math.min(t, sh.combat.hitDiceSpent[`d${die}`] ?? 0) }));
@@ -377,7 +457,7 @@ export function derive(sh: Sheet): Derived {
     .filter((c) => c.levels > 0 && casterOf(c) !== 'none' && castAbilityOf(c))
     .map((c) => {
       const a = castAbilityOf(c) as Ab;
-      return { cls: c.name, ability: a, dc: 8 + pb + mods[a], attack: pb + mods[a] };
+      return { cls: c.name, ability: a, dc: 8 + pb + mods[a] + fb('spelldc'), attack: pb + mods[a] + fb('spellatk') };
     });
   const sl = spellSlots(sh.classes, sh.ruleset);
   const warlock = sh.classes.filter((c) => casterOf(c) === 'pact' && !profaneSoul(c)).reduce((t, c) => t + c.levels, 0);
@@ -389,8 +469,8 @@ export function derive(sh: Sheet): Derived {
   const attacks = sh.attacks.map((x) => {
     const a: Ab = x.ability === 'finesse' ? (mods.dex > mods.str ? 'dex' : 'str') : x.ability === 'spell' ? spellAb ?? 'int' : x.ability;
     const m = mods[a];
-    const toHit = m + (x.prof ? pb : 0) + x.magic + x.misc;
-    const add = (x.addMod ? m : 0) + x.magic;
+    const toHit = m + (x.prof ? pb : 0) + x.magic + x.misc + fb('attack');
+    const add = (x.addMod ? m : 0) + x.magic + fb('damage');
     const dmg = x.damage ? `${x.damage}${add ? ` ${add > 0 ? '+' : '−'} ${Math.abs(add)}` : ''}${x.type ? ` ${x.type}` : ''}` : '';
     return { toHit, dmg };
   });
@@ -404,7 +484,7 @@ export function derive(sh: Sheet): Derived {
   return {
     level, pb, scores, mods, saves, skills, passive, init, ac: { total, from }, hpMax, hitDice, attacks, casting,
     slots: sl.slots, casterLevel: sl.casterLevel, multiclassSlots: sl.multiclass, pact,
-    carry: { weight: Math.round(weight * 100) / 100, capacity, push: capacity * 2 }, xpNext, notes, granted: g,
+    carry: { weight: Math.round(weight * 100) / 100, capacity, push: capacity * 2 }, xpNext, notes, granted: g, fx, speed: Math.max(0, sh.combat.speed + fb('speed')),
   };
 }
 
