@@ -1,5 +1,7 @@
 ---
-// The printable character sheet (/characters/print/?id=…): the sheet as paper pages for live table play.
+// The printable character sheet (/characters/print/?id=…&style=modern|classic): the sheet as paper pages for
+// live table play, in two looks on the same layout: Modern (the Codex's black/red/white, src/styles/print5e.css)
+// and Classic (the traditional serif, parchment-and-crimson sheet look, src/styles/print5e-classic.css).
 // A static shell: src/scripts/print5e.ts loads the sheet from /api/characters/:id, works out every number with
 // src/lib/sheet5e.ts and draws the pages with src/lib/print5e.ts. "Print / Save as PDF" opens the browser's
 // print dialog (choose "Save as PDF" for a file). Pages fit A4 and US Letter alike. Read only: nothing is saved.
@@ -7,7 +9,14 @@ import '@fontsource-variable/schibsted-grotesk';
 import '@fontsource/ibm-plex-mono/400.css';
 import '@fontsource/ibm-plex-mono/500.css';
 import '@fontsource/ibm-plex-mono/600.css';
+import '@fontsource/cinzel/600.css';
+import '@fontsource/cinzel/800.css';
+import '@fontsource/eb-garamond/400.css';
+import '@fontsource/eb-garamond/400-italic.css';
+import '@fontsource/eb-garamond/600.css';
+import '@fontsource/eb-garamond/700.css';
 import '../../styles/print5e.css';
+import '../../styles/print5e-classic.css';
 ---
 
 <!doctype html>
@@ -23,6 +32,9 @@ import '../../styles/print5e.css';
     <div class="pr-bar" role="toolbar" aria-label="Print">
       <a class="pr-back" href="/characters/" data-back>← Back to the sheet</a>
       <span class="pr-status" data-status aria-live="polite">Loading…</span>
+      <span class="pr-style" role="group" aria-label="Look">
+        <a href="?style=modern" data-style="modern">Modern</a><a href="?style=classic" data-style="classic">Classic</a>
+      </span>
       <span class="pr-opts">
         <label><input type="checkbox" data-opt="spells" checked /> Spells page</label>
         <label><input type="checkbox" data-opt="story" checked /> Story page</label>

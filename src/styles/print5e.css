@@ -1,5 +1,6 @@
 /* ------------------------------------------------------------------ *
- * The printable 5e character sheet (src/pages/characters/print.astro, drawn by src/lib/print5e.ts).
+ * The printable 5e character sheet, Modern look (src/pages/characters/print.astro, drawn by src/lib/print5e.ts).
+ * The Classic look (print5e-classic.css) restyles the same markup under body.st-classic.
  * The Codex look on paper: white, hard black rules, square corners, offset shadows, one black plate per
  * page and signal red only where it matters: the numbers you add to a d20.
  * Every page is 190 × 259 mm of content: that fits A4 and US Letter alike with 10 mm margins.
@@ -23,6 +24,10 @@ body.pr-body { margin: 0; background: #d9d9d4; color: var(--ink); font: 8pt/1.3 
 .pr-bar { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 10px 16px; background: #000; color: #fff; font: 500 12px var(--mono); }
 .pr-bar a { color: #fff; }
 .pr-status { flex: 1 1 auto; color: #bdbdbd; text-transform: uppercase; letter-spacing: .06em; }
+.pr-style { display: inline-flex; border: 2px solid #fff; }
+.pr-style a { padding: 3px 10px; text-decoration: none; text-transform: uppercase; letter-spacing: .05em; }
+.pr-style a + a { border-left: 2px solid #fff; }
+.pr-style a[aria-current="true"] { background: #fff; color: #000; }
 .pr-opts { display: flex; gap: 14px; flex-wrap: wrap; }
 .pr-opts label { display: inline-flex; gap: 5px; align-items: center; cursor: pointer; }
 .pr-go { border: 2px solid #fff; background: var(--red); color: #fff; font: 700 13px var(--sans); text-transform: uppercase; letter-spacing: .04em; padding: 7px 14px; box-shadow: 4px 4px 0 #fff; cursor: pointer; }

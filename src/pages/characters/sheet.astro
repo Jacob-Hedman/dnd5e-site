@@ -30,7 +30,8 @@ const TABS: [string, string, string][] = [
         <details class="cs-more">
           <summary class="cmp-btn" aria-label="More actions">More ▾</summary>
           <div class="cs-more-menu">
-            <a class="cmp-btn" data-print-link href="/characters/print/" target="_blank" rel="noopener">Print / PDF</a>
+            <a class="cmp-btn" data-print-link="modern" href="/characters/print/" target="_blank" rel="noopener">Print / PDF: Modern</a>
+            <a class="cmp-btn" data-print-link="classic" href="/characters/print/?style=classic" target="_blank" rel="noopener">Print / PDF: Classic</a>
             <button type="button" class="cmp-btn" data-act="history">History</button>
             <button type="button" class="cmp-btn" data-act="export">Export</button>
             <button type="button" class="cmp-btn" data-act="pin">PIN</button>
@@ -60,10 +61,11 @@ const TABS: [string, string, string][] = [
 <script>
   import { initSheet5e } from '../../scripts/sheet5e';
   document.addEventListener('astro:page-load', initSheet5e);
-  // The printable sheet (/characters/print/) for the same character.
+  // The printable sheet (/characters/print/) for the same character, in its Modern and Classic looks.
   document.addEventListener('astro:page-load', () => {
-    const a = document.querySelector<HTMLAnchorElement>('[data-print-link]');
     const id = new URLSearchParams(location.search).get('id');
-    if (a && id) a.href = `/characters/print/?id=${encodeURIComponent(id)}`;
+    document.querySelectorAll<HTMLAnchorElement>('[data-print-link]').forEach((a) => {
+      if (id) a.href = `/characters/print/?id=${encodeURIComponent(id)}&style=${a.dataset.printLink}`;
+    });
   });
 </script>
