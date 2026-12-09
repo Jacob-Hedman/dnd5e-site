@@ -346,3 +346,22 @@ output.is-typed { text-decoration: underline wavy #b07d00; text-underline-offset
 .s5-rtools .s5-drag { cursor: grab; touch-action: none; font-size: 14px; }
 .s5-dropline { position: absolute; z-index: 70; height: 3px; background: var(--color-red); pointer-events: none; }
 .is-dragging { opacity: .45; }
+.is-play .s5-attacks { min-width: 0; }
+/* Uses as tick boxes: slots and class resources (spent = filled). */
+.s5-pips { display: inline-flex; flex-direction: column; gap: 3px; margin: 0 18px 8px 0; vertical-align: top; }
+.s5-pips-l { font: 600 11px var(--font-mono); text-transform: uppercase; letter-spacing: .03em; }
+.s5-pips-l b { font-size: 13px; }
+.s5-pips-l small { color: var(--color-faint); font-weight: 500; }
+.s5-pips-b { display: flex; flex-wrap: wrap; gap: 4px; }
+.s5-pip { width: 22px; height: 22px; border: 2px solid #000; background: #fff; padding: 0; cursor: pointer; }
+.s5-pip.is-used { background: #000; box-shadow: inset 0 0 0 3px #fff; }
+.s5-pip:hover { border-color: var(--color-red); }
+.is-readonly .s5-pip { pointer-events: none; }
+.s5-res, .s5-slots { align-items: start; }
+/* Hero labels: no clipped words. */
+.s5-atk small { white-space: normal; overflow: visible; }
+.cs-hero .cs-mini small { letter-spacing: .02em; white-space: nowrap; }
+.cs-acsub dd { overflow-wrap: normal; word-break: normal; hyphens: none; }
+.cs-acsub dt { white-space: nowrap; }
+.s5-two > div { min-width: 0; }
+@media (max-width: 760px) { .s5-two .s5-scroll { overflow-x: auto; } }

@@ -94,6 +94,12 @@ export function initSheet5e() {
   /** Edit-mode row tools: move up, move down, remove. */
   const tools = (list: string, i: number) =>
     `<span class="s5-rtools s5-edit"><button type="button" class="s5-drag" data-drag="${list}.${i}" aria-label="Drag to move" title="Drag to move${list === 'features' || list === 'talents' ? ', also under another heading' : ''}">⠿</button><button type="button" data-mv="${list}.${i}.-1" aria-label="Move up" title="Move up">↑</button><button type="button" data-mv="${list}.${i}.1" aria-label="Move down" title="Move down">↓</button><button type="button" data-del="${list}" data-i="${i}" aria-label="Remove" title="Remove">×</button></span>`;
+  /** Uses as boxes to tick (spell slots, class resources): a ticked box is a spent use; click one to spend or get it back. */
+  const pips = (path: string, max: number, label: string, rest = '') => {
+    const used = Math.min(max, Number(getAt(sh, path)) || 0);
+    const boxes = Array.from({ length: max }, (_, k) => `<button type="button" class="s5-pip${k < used ? ' is-used' : ''}" data-pip="${path}" data-n="${k}" aria-label="${esc(label)}: ${k < used ? 'spent, click to get it back' : 'click to spend'}" aria-pressed="${k < used}"></button>`).join('');
+    return `<div class="s5-pips"><span class="s5-pips-l">${esc(label)} <b>${max - used}/${max}</b>${rest ? ` <small>${esc(rest)}</small>` : ''}</span><span class="s5-pips-b">${boxes}</span></div>`;
+  };
   const area = (path: string, rows = 3) => `<textarea data-f="${path}" data-t="text" rows="${rows}">${esc(getAt(sh, path))}</textarea>`;
   const sel = (path: string, opts: [string, string][]) => {
     const v = String(getAt(sh, path));
@@ -248,19 +254,19 @@ export function initSheet5e() {
     ).join('');
     const skills = SKILLS.map(
       ([k, name, a]) => `<tr><td class="s5-roll">${rollo(`skills.${k}`, name)}</td><td class="s5-sk">${esc(name)} <small>${a.toUpperCase()}</small>${g.skills[k] ? ` <small class="s5-from" title="From ${esc(g.skills[k].from)}">${g.skills[k].expert ? 'expert' : 'prof'} · ${esc(g.skills[k].from)}</small>` : ''}</td>
-  <td class="s5-c">${sel(`skills.${k}`, [['0', '—'], ['1', 'Prof'], ['2', 'Expert']])}</td><td class="s5-edit">${inp(`skillMisc.${k}`, 'num', 'class="cs-num" aria-label="Misc"')}</td><td class="s5-edit">${ovr(`skills.${k}`, name)}</td><td>${fxb(`skill:${k}`, name)}</td></tr>`,
+  <td class="s5-c s5-edit">${sel(`skills.${k}`, [['0', '—'], ['1', 'Prof'], ['2', 'Expert']])}</td><td class="s5-edit">${inp(`skillMisc.${k}`, 'num', 'class="cs-num" aria-label="Misc"')}</td><td class="s5-edit">${ovr(`skills.${k}`, name)}</td><td>${fxb(`skill:${k}`, name)}</td></tr>`,
     ).join('');
     return sec(
       '02',
       'Abilities & skills',
       `<p class="s5-key">The <b>bold numbers</b> are what you add to the d20: a Strength check is d20 + <b>Check</b>, a Strength saving throw d20 + <b>Save</b>, a skill d20 + its <b>Roll</b>. Tap one to roll it. A spell or item that changes a number (“+2 Strength”, “advantage on Stealth”) goes in an effect: press ± next to that number.</p>
 <div class="s5-two">
-<div><table class="cs-t s5-abil"><thead><tr><th></th><th>Score</th><th>Check</th><th title="Proficient in this saving throw">Prof</th><th>Save</th><th class="s5-edit" title="Rolled or point-buy score">Base</th><th class="s5-edit" title="Any other permanent bonus">Other</th><th class="s5-edit" title="From race, background, Ability Score Improvements and feats">Choices</th><th class="s5-edit" title="Set the save by hand; empty = calculated">Save set</th></tr></thead><tbody>${abil}</tbody></table>
+<div><div class="s5-scroll"><table class="cs-t s5-abil"><thead><tr><th></th><th>Score</th><th>Check</th><th title="Proficient in this saving throw">Prof</th><th>Save</th><th class="s5-edit" title="Rolled or point-buy score">Base</th><th class="s5-edit" title="Any other permanent bonus">Other</th><th class="s5-edit" title="From race, background, Ability Score Improvements and feats">Choices</th><th class="s5-edit" title="Set the save by hand; empty = calculated">Save set</th></tr></thead><tbody>${abil}</tbody></table></div>
 <div class="cs-row s5-mini s5-edit">${lab('Save misc', inp('saveMisc', 'num'))}<label class="cs-check">${chk('joat')}<span>Jack of All Trades (half proficiency on other checks)</span></label></div>
 <p class="cs-hint" data-dyn="abhint"></p>
 <dl class="s5-pass"><div><dt>Passive Perception</dt><dd>${out('passive.perception')}</dd></div><div><dt>Passive Investigation</dt><dd>${out('passive.investigation')}</dd></div><div><dt>Passive Insight</dt><dd>${out('passive.insight')}</dd></div></dl>
 <div class="cs-row s5-mini s5-edit">${lab('Passive Perception set', ovr('passive.perception', 'Passive Perception'))}${lab('Passive Investigation set', ovr('passive.investigation', 'Passive Investigation'))}${lab('Passive Insight set', ovr('passive.insight', 'Passive Insight'))}</div></div>
-<div><table class="cs-t s5-skills"><thead><tr><th>Roll</th><th>Skill</th><th>Prof</th><th class="s5-edit">Misc</th><th class="s5-edit" title="Set the bonus by hand; empty = calculated">Set</th><th></th></tr></thead><tbody>${skills}</tbody></table></div>
+<div><div class="s5-scroll"><table class="cs-t s5-skills"><thead><tr><th>Roll</th><th>Skill</th><th class="s5-edit">Prof</th><th class="s5-edit">Misc</th><th class="s5-edit" title="Set the bonus by hand; empty = calculated">Set</th><th></th></tr></thead><tbody>${skills}</tbody></table></div></div>
 </div>`,
     );
   };
@@ -274,20 +280,20 @@ export function initSheet5e() {
 <div class="cs-row">
   ${lab('Armor class', `<output class="s5-bigout" data-o="ac.total"></output>`)}
   ${lab('From', `<output data-o="ac.from"></output>`, 'cs-grow')}
-  ${lab('AC misc', inp(`${c}.acMisc`, 'num'))}
-  ${lab('AC set by hand', inp(`${c}.acOverride`, 'onum', 'placeholder="auto"'))}
+  ${lab('AC misc', inp(`${c}.acMisc`, 'num'), 's5-edit')}
+  ${lab('AC set by hand', inp(`${c}.acOverride`, 'onum', 'placeholder="auto"'), 's5-edit')}
   ${lab('Initiative', `<output class="s5-bigout" data-o="init" data-sg></output>`)}
-  ${lab('Init misc', inp(`${c}.initMisc`, 'num'))}
-  ${lab('Init set by hand', ovr('init', 'Initiative'))}
+  ${lab('Init misc', inp(`${c}.initMisc`, 'num'), 's5-edit')}
+  ${lab('Init set by hand', ovr('init', 'Initiative'), 's5-edit')}
   ${lab('Speed (ft)', inp(`${c}.speed`, 'num'))}
-  ${lab('Speed set by hand', ovr('speed', 'Speed'))}
+  ${lab('Speed set by hand', ovr('speed', 'Speed'), 's5-edit')}
 </div>
 <div class="cs-row s5-hp">
   ${lab('Current HP', inp(`${c}.hp`, 'num', 'class="cs-big"'))}
   ${lab('Max HP', `<output class="s5-bigout" data-o="hpMax"></output>`)}
   ${lab('Temp HP', inp(`${c}.tempHp`, 'num'))}
-  ${lab('Max set by hand', inp(`${c}.hpMaxOverride`, 'onum', 'placeholder="auto"'))}
-  ${lab('HP per level bonus', inp(`${c}.hpPerLevel`, 'num'))}
+  ${lab('Max set by hand', inp(`${c}.hpMaxOverride`, 'onum', 'placeholder="auto"'), 's5-edit')}
+  ${lab('HP per level bonus', inp(`${c}.hpPerLevel`, 'num'), 's5-edit')}
   <span class="s5-hpq"><input data-hpq inputmode="numeric" placeholder="Amount" aria-label="Damage or healing" /><button type="button" class="cmp-btn" data-hpq-act="dmg">Damage</button><button type="button" class="cmp-btn" data-hpq-act="heal">Heal</button></span>
 </div>
 <div class="cs-row">
@@ -298,7 +304,8 @@ export function initSheet5e() {
   <label class="cs-check">${chk(`${c}.inspiration`)}<span>${sh.ruleset === '2024' ? 'Heroic Inspiration' : 'Inspiration'}</span></label>
   <button type="button" class="cmp-btn" data-act="short-rest">Short rest</button>
   <button type="button" class="cmp-btn" data-act="long-rest">Long rest</button>
-</div></div>`,
+</div>
+<div data-dyn="res"></div><div data-dyn="slots"></div></div>`,
     );
   };
 
@@ -307,24 +314,24 @@ export function initSheet5e() {
       .map(
         (a, i) => `<tr>
   <td>${inp(`attacks.${i}.name`)}</td>
-  <td>${sel(`attacks.${i}.ability`, [['str', 'STR'], ['dex', 'DEX'], ['finesse', 'Finesse'], ['spell', 'Spell'], ['con', 'CON'], ['int', 'INT'], ['wis', 'WIS'], ['cha', 'CHA']])}</td>
-  <td class="s5-c">${chk(`attacks.${i}.prof`, 'aria-label="Proficient"')}</td>
-  <td>${inp(`attacks.${i}.magic`, 'num', 'class="cs-num" aria-label="Magic bonus"')}</td>
-  <td class="s5-o s5-big">${out(`attacks.${i}.toHit`, true)}</td>
-  <td>${inp(`attacks.${i}.damage`, 'text', 'placeholder="1d8"')}</td>
-  <td>${inp(`attacks.${i}.type`, 'text', 'placeholder="slashing"')}</td>
-  <td class="s5-c">${chk(`attacks.${i}.addMod`, 'aria-label="Add ability modifier to damage"')}</td>
-  <td>${inp(`attacks.${i}.extra`, 'text', 'placeholder="2d6 fire" aria-label="Extra damage"')}</td>
+  <td class="s5-edit">${sel(`attacks.${i}.ability`, [['str', 'STR'], ['dex', 'DEX'], ['finesse', 'Finesse'], ['spell', 'Spell'], ['con', 'CON'], ['int', 'INT'], ['wis', 'WIS'], ['cha', 'CHA']])}</td>
+  <td class="s5-c s5-edit">${chk(`attacks.${i}.prof`, 'aria-label="Proficient"')}</td>
+  <td class="s5-edit">${inp(`attacks.${i}.magic`, 'num', 'class="cs-num" aria-label="Magic bonus"')}</td>
+  <td class="s5-roll"><button type="button" class="s5-rollb" data-roll="attacks.${i}.toHit" data-roll-name="${esc(a.name || 'Attack')}" data-dmg="${i}" title="Attack roll: d20 + this; rolls the damage too">${out(`attacks.${i}.toHit`, true)}</button></td>
+  <td class="s5-edit">${inp(`attacks.${i}.damage`, 'text', 'placeholder="1d8"')}</td>
+  <td class="s5-edit">${inp(`attacks.${i}.type`, 'text', 'placeholder="slashing"')}</td>
+  <td class="s5-c s5-edit">${chk(`attacks.${i}.addMod`, 'aria-label="Add ability modifier to damage"')}</td>
+  <td class="s5-edit">${inp(`attacks.${i}.extra`, 'text', 'placeholder="2d6 fire" aria-label="Extra damage"')}</td>
   <td class="s5-o">${out(`attacks.${i}.dmg`)}</td>
   <td>${inp(`attacks.${i}.notes`)}</td>
-  <td class="s5-tc">${tools('attacks', i)}</td>
+  <td class="s5-tc s5-edit">${tools('attacks', i)}</td>
 </tr>`,
       )
       .join('');
     return sec(
       '05',
       'Attacks',
-      `<div class="s5-scroll"><table class="cs-t s5-attacks"><thead><tr><th>Name</th><th>Ability</th><th>Prof</th><th>Magic</th><th>To hit</th><th>Damage</th><th>Type</th><th>+Mod</th><th>Extra</th><th>Total</th><th>Notes</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="12" class="s5-empty">No attacks yet. Weapons added from the Codex add their attack here.</td></tr>'}</tbody></table></div>
+      `<div class="s5-scroll"><table class="cs-t s5-attacks"><thead><tr><th>Name</th><th class="s5-edit">Ability</th><th class="s5-edit">Prof</th><th class="s5-edit">Magic</th><th>To hit</th><th class="s5-edit">Damage</th><th class="s5-edit">Type</th><th class="s5-edit">+Mod</th><th class="s5-edit">Extra</th><th>Damage roll</th><th>Notes</th><th class="s5-edit"></th></tr></thead><tbody>${rows || '<tr><td colspan="12" class="s5-empty">No attacks yet. Weapons added from the Codex add their attack here.</td></tr>'}</tbody></table></div>
 <div class="cs-adds"><button type="button" class="cmp-btn cs-primary" data-pick="weapon">+ Weapon from the Codex</button><button type="button" class="cmp-btn" data-add="attacks">+ Attack</button></div>`,
     );
   };
@@ -591,11 +598,11 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
             .join('')}</tbody></table>${d.multiclassSlots ? `<p class="cs-hint">Multiclass spellcaster level ${d.casterLevel}.</p>` : ''}`
         : '<p class="s5-empty">No spellcasting class. Set a class’s Spellcasting column, or choose an Eldritch Knight or Arcane Trickster subclass.</p>',
     );
-    dyn('slots', [d.slots, d.pact], () => {
+    dyn('slots', [d.slots, d.pact, sh.slotsUsed, sh.pactUsed], () => {
       const cells = d.slots
-        .map((n, i) => (n ? `<label class="cs-hf s5-slot">${inp(`slotsUsed.${i}`, 'num', `aria-label="${ord(i + 1)} level slots used"`)}<span>${ord(i + 1)}: used of ${n}</span></label>` : ''))
+        .map((n, i) => (n ? pips(`slotsUsed.${i}`, n, `${ord(i + 1)} level`, 'long rest') : ''))
         .join('');
-      const pact = d.pact ? `<label class="cs-hf s5-slot">${inp('pactUsed', 'num', 'aria-label="Pact slots used"')}<span>Pact (${ord(d.pact.level)}): used of ${d.pact.slots}</span></label>` : '';
+      const pact = d.pact ? pips('pactUsed', d.pact.slots, `Pact slots (${ord(d.pact.level)})`, 'short rest') : '';
       return cells || pact ? `<div class="s5-slots"><span class="s5-hd-h">Spell slots</span>${cells}${pact}</div>` : '';
     });
     dyn('abhint', [sh.species.slug, sh.background.slug, !!rulesCache, sh.grants.map((x) => x.src)], () => abilityHint());
@@ -614,11 +621,13 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
           : '',
       );
       const res = resources(sh, R.classes);
-      dyn('res', [res.map((r) => [r.key, r.value, r.max])], () =>
+      dyn('res', [res.map((r) => [r.key, r.value, r.max]), sh.resUsed], () =>
         res.length
           ? `<div class="s5-res"><span class="s5-hd-h">Class resources</span>${res
               .map((r) =>
-                r.max
+                r.max && r.max <= 20
+                  ? pips(`resUsed.${r.key}`, r.max, r.label, r.rest ? `${r.rest} rest` : '')
+                  : r.max
                   ? `<label class="cs-hf s5-slot">${inp(`resUsed.${r.key}`, 'num', `placeholder="0" aria-label="${esc(r.label)} used"`)}<span>${esc(r.label)}: used of ${r.max}${r.rest ? ` · ${r.rest} rest` : ''}</span></label>`
                   : `<span class="cs-hf s5-resv"><b>${esc(r.value)}</b><span>${esc(r.label)}</span></span>`,
               )
@@ -689,12 +698,13 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
   }
 
   function dyn(name: string, sig: unknown, html: () => string) {
-    const el = form.querySelector<HTMLElement>(`[data-dyn="${name}"]`);
-    if (!el) return;
+    const els = form.querySelectorAll<HTMLElement>(`[data-dyn="${name}"]`);
+    if (!els.length) return;
     const s = JSON.stringify(sig);
     if (dynSig.get(name) === s) return;
     dynSig.set(name, s);
-    el.innerHTML = html();
+    const h = html();
+    els.forEach((el) => (el.innerHTML = h));
   }
 
   let rulesCache: Rules | null = null;
@@ -842,6 +852,8 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
     setMode((localStorage.getItem('cs5-mode') as 'play' | 'edit' | null) ?? (sh.classes.length ? 'play' : 'edit'));
     draw();
     heroEl.classList.add('is-in');
+    // The entrance plays once: later redraws (mode switch, undo, level-up) show the tiles at once.
+    window.setTimeout(() => heroEl.classList.remove('is-in'), 1200);
     if (!sh.classes.length && !/^#tab-/.test(location.hash)) setTab('build');
     if (readonly) status('Read-only: PIN protected. Unlock to edit.');
     else status(`Saved ${when(r.updated)}`);
@@ -1094,6 +1106,13 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
       if (wasFull) sh.combat.hp = derive(sh).hpMax;
       return changed(true);
     }
+    const pip = t.closest<HTMLElement>('[data-pip]');
+    if (pip) {
+      const path = pip.dataset.pip!, k = Number(pip.dataset.n);
+      const used = Number(getAt(sh, path)) || 0;
+      setAt(sh, path, k < used ? k : k + 1);
+      return changed();
+    }
     // ↑ ↓ on a row: move it in its list (features, talents, attacks, items). Open item details move with it.
     const mv = t.closest<HTMLElement>('[data-mv]')?.dataset.mv;
     if (mv) {
@@ -1317,8 +1336,10 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
     const di = b.dataset.dmg;
     if (di != null) {
       const dmg = String(getAt(d, `attacks.${di}.dmg`) ?? '');
-      const r = rollDice(dmg);
-      if (r) html += ` <span class="cs-sep">·</span> damage ${r.dice.map((x) => `<span class="cs-die">${x}</span>`).join('')}${r.plus ? ` ${signed(r.plus)}` : ''} = <b>${r.total}</b>${die === 20 ? ' <i>crit: roll the dice again</i>' : ''}`;
+      // A natural 20 is a critical hit: every damage die is rolled twice (5e), the flat bonus once.
+      const crit = die === 20;
+      const r = rollDice(crit ? dmg.replace(/(\d*)d(\d+)/g, (_, n: string, sides: string) => `${(Number(n) || 1) * 2}d${sides}`) : dmg);
+      if (r) html += ` <span class="cs-sep">·</span> ${crit ? '<b>critical</b> damage (dice doubled)' : 'damage'} ${r.dice.map((x) => `<span class="cs-die">${x}</span>`).join('')}${r.plus ? ` ${signed(r.plus)}` : ''} = <b>${r.total}</b>`;
     }
     toast(html);
   }
