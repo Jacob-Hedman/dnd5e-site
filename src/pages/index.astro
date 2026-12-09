@@ -1,100 +1,355 @@
 ---
-import Layout from '../components/Layout.astro';
+// The 5e Codex front page: the Orrery (cycling sigils), search, the spell matrix, iconic entries and the
+// section index. Modelled on the 3.5 front page, adapted to 5e: both rule sets, 5e schools, damage types
+// and saves, spell levels Cantrip–9.
 import Icon from '../components/Icon.astro';
-import { loadMeta, countFor } from '../lib/data';
-import { sectionsByGroup, GROUP_COLOR, sectionCode } from '../lib/sections';
+import Layout from '../components/Layout.astro';
+import { sectionsByGroup, sectionByKind, hrefFor, sectionCode, GROUP_COLOR, allFacets } from '../lib/sections';
+import { loadMeta, loadFull, loadIndex, countFor } from '../lib/data';
+import { sigilRow, plate, spec, themes } from '../lib/sigil';
+import { facetValueLabel, jsonForScript } from '../lib/format';
 
 const meta = loadMeta();
+const groups = sectionsByGroup();
 const total = meta.sections.reduce((a, s) => a + s.count, 0);
 const fmt = (n: number) => n.toLocaleString('en-US');
 const by = (k: string) => meta.sections.find((s: any) => s.kind === k) as any;
-const groups = sectionsByGroup();
-// Quick links into the most-used filters, per section.
-const SHORTCUTS: Record<string, { label: string; q: string }[]> = {
-  spell: [
-    { label: 'Cantrips', q: 'level=Cantrip' },
-    { label: 'Wizard, 2014', q: 'class=Wizard&rules=2014%20rules' },
-    { label: 'Rituals', q: 'ritual=Yes' },
-    { label: '2024 rules', q: 'rules=2024%20rules' },
-  ],
-  magic_item: [
-    { label: 'Uncommon', q: 'rarity=Uncommon' },
-    { label: 'Rare', q: 'rarity=Rare' },
-    { label: 'Legendary', q: 'rarity=Legendary' },
-  ],
-  monster: [
-    { label: 'CR 1/4', q: 'cr=1%2F4' },
-    { label: 'Dragons', q: 'type=Dragon' },
-  ],
-  species: [{ label: '2024 species', q: 'rules=2024%20rules' }],
-  feat: [{ label: '2024 feats', q: 'rules=2024%20rules' }],
+
+// ---------------------------------------------------------------- the Orrery: curated sets
+// Six candidates per set are rendered at build time; the browser picks four at random.
+let seed = 55;
+const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const pick = <T,>(arr: T[], n: number) => [...arr].map((x) => [rand(), x] as const).sort((a, b) => a[0] - b[0]).slice(0, n).map((x) => x[1]);
+const official = (r: any) => r.content_type !== 'homebrew';
+const rowsOf = (kind: string) => loadFull(kind).filter(official).map((rec: any) => ({ rec, row: sigilRow(rec), s: spec(sigilRow(rec)) }));
+const pool = ['class', 'subclass', 'spell', 'feat', 'magic_item', 'monster', 'species'].flatMap(rowsOf);
+const byTheme = (t: string) => pool.filter((x) => themes(x.row).includes(t));
+const of = (k: string) => pool.filter((x) => x.rec.kind === k);
+const SETS = [
+  { name: 'Fire', items: pool.filter((x) => (x.rec.tags?.damage ?? []).includes('Fire')) },
+  { name: 'Full casters', items: of('class').filter((x) => x.rec.spellcasting === 'full') },
+  { name: '9th-level spells', items: of('spell').filter((x) => x.rec.level === 9) },
+  { name: 'Healing', items: byTheme('Healing') },
+  { name: 'Legendary', items: pool.filter((x) => x.s.power) },
+  { name: 'Dragons', items: of('monster').filter((x) => /dragon/i.test(x.rec.line ?? '')) },
+  { name: 'Martial', items: of('class').filter((x) => !x.rec.spellcasting || x.rec.spellcasting === 'none' || x.rec.spellcasting === 'third') },
+  { name: 'Psychic', items: byTheme('Mind') },
+  { name: 'Undead', items: byTheme('Undead') },
+].map((s) => ({ name: s.name, items: pick(s.items, 6) }));
+const first = SETS[0].items[0];
+
+// ---------------------------------------------------------------- the index: every section with filter shortcuts
+const SKIP = ['rules', 'content_type', 'license', 'source', 'theme'];
+// The filter each section's shortcuts use, where the section's first facet is not the most useful one.
+const SHORTCUT_FIELD: Record<string, string> = { spell: 'school', monster: 'type' };
+const shortcuts = (kind: string, route: string) => {
+  const sec = sectionByKind(kind)!;
+  const idx = loadIndex(kind).filter(official);
+  const def = allFacets(sec).find((f) => (SHORTCUT_FIELD[kind] ? f.field === SHORTCUT_FIELD[kind] : !f.range && !SKIP.includes(f.field)));
+  if (!def) return [];
+  const counts = new Map<string, number>();
+  for (const r of idx) for (const v of r.facets?.[def.field] ?? []) counts.set(v, (counts.get(v) ?? 0) + 1);
+  return [...counts]
+    .filter(([v]) => v && v !== '—')
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 4)
+    .map(([v, n]) => ({ label: facetValueLabel(def.field, v), n, href: `/${route}?${def.field}=${encodeURIComponent(v)}` }));
 };
+const samples = (kind: string, route: string) =>
+  pick(loadIndex(kind).filter(official), 4)
+    .sort((a: any, b: any) => a.name.localeCompare(b.name))
+    .map((r: any) => ({ label: r.name, href: `/${route}/${r.slug}` }));
+const indexRows = (g: { sections: unknown[] }) => g.sections.length + 1;
+const half = (groups.reduce((a, g) => a + indexRows(g), 0) + 2) / 2;
+const indexCols: (typeof groups)[] = [[], []];
+{
+  let n = 0,
+    col = 0;
+  for (const g of groups) {
+    if (col === 0 && indexCols[0].length && n + indexRows(g) / 2 > half) col = 1;
+    indexCols[col].push(g);
+    n += indexRows(g);
+  }
+}
+
+// ---------------------------------------------------------------- the spell matrix: rows × level
+// Rows are one spell facet (school, damage, save or condition); the buttons narrow it to one class list
+// and one rule set. The default table is static HTML; the others are drawn from MX in the browser.
+const spells = loadIndex('spell').filter(official);
+const topValues = (field: string, n: number) => {
+  const c = new Map<string, number>();
+  for (const r of spells) for (const v of r.facets?.[field] ?? []) c.set(v, (c.get(v) ?? 0) + 1);
+  return [...c].filter(([v]) => v && v !== '—').sort((a, b) => b[1] - a[1]).slice(0, n).map(([v]) => v);
+};
+const LEVELS = ['Cantrip', '1', '2', '3', '4', '5', '6', '7', '8', '9'];
+const MX_CLASSES = ['All', 'Wizard', 'Cleric', 'Druid', 'Bard', 'Warlock'];
+const MX_RULES = ['Both', '2014', '2024'];
+const AXES = [
+  { key: 'school', label: 'School', field: 'school', rows: ['Abjuration', 'Conjuration', 'Divination', 'Enchantment', 'Evocation', 'Illusion', 'Necromancy', 'Transmutation'] },
+  { key: 'damage', label: 'Damage', field: 'damage', rows: topValues('damage', 13) },
+  { key: 'save', label: 'Save', field: 'save', rows: ['Strength', 'Dexterity', 'Constitution', 'Intelligence', 'Wisdom', 'Charisma'] },
+  { key: 'condition', label: 'Condition', field: 'condition', rows: topValues('condition', 10) },
+];
+const keyOf = (cls: string, rs: string) => `${rs}|${cls}`;
+const count = (field: string, v: string, lv: string, cls: string, rs: string) =>
+  spells.filter(
+    (r: any) =>
+      r.facets?.[field]?.includes(v) && r.facets?.level?.includes(lv) && (cls === 'All' || r.facets?.class?.includes(cls)) && (rs === 'Both' || r.rs === rs),
+  ).length;
+const MX = {
+  classes: MX_CLASSES,
+  rules: MX_RULES,
+  levels: LEVELS,
+  axes: AXES.map((a) => {
+    const counts: Record<string, number[][]> = {};
+    for (const rs of MX_RULES) for (const cls of MX_CLASSES) counts[keyOf(cls, rs)] = a.rows.map((v) => LEVELS.map((lv) => count(a.field, v, lv, cls, rs)));
+    return { ...a, counts, max: Math.max(1, ...counts[keyOf('All', 'Both')].flat()) };
+  }),
+};
+const shade = (n: number, max: number) => {
+  if (!n) return '';
+  const l = Math.round(96 - Math.min(1, Math.sqrt(n / max)) * 96);
+  return `--c:hsl(0 0% ${l}%);--t:${l < 55 ? '#fff' : '#000'}`;
+};
+const mxHref = (field: string, v: string, lv: string) => `/spells?${field}=${encodeURIComponent(v)}&level=${encodeURIComponent(lv)}`;
+const mx0 = MX.axes[0];
+const lvLabel = (lv: string) => (lv === 'Cantrip' ? 'C' : lv);
+
+// ---------------------------------------------------------------- start somewhere iconic
+const PICKS = [
+  'class:wizard-2024', 'class:fighter-2024', 'class:cleric-2024', 'class:warlock', 'class:artificer',
+  'spell:fireball-2024', 'spell:wish', 'spell:counterspell-2024', 'spell:healing-word', 'spell:eldritch-blast',
+  'feat:great-weapon-master', 'feat:lucky', 'magic_item:bag-of-holding', 'monster:adult-red-dragon', 'monster:tarrasque',
+];
+const recOf = new Map(pool.map((x) => [`${x.rec.kind}:${x.rec.slug}`, x.rec]));
+const iconic = PICKS.map((k) => recOf.get(k)).filter(Boolean) as any[];
 ---
 
 <Layout>
-  <section class="hero hero-5e">
+  <section class="hero">
+    <div class="void">
+      <div class="orrery" id="orrery" aria-label="The Orrery: sigils drawn from the entries' own data" role="img">
+        <svg class="orrery-box" viewBox="0 0 400 400" xmlns="http://www.w3.org/2000/svg" style="color:#fff" aria-hidden="true"><rect width="400" height="400" fill="#000"></rect></svg>
+        {
+          SETS.map((s) => (
+            <template data-set={s.name}>
+              {s.items.map((x) => (
+                <figure data-href={hrefFor(x.rec.kind, x.rec.slug)} data-name={`${x.rec.name}${x.rec.rs === '2024' ? ' (2024)' : ''}`} data-max={x.rec.kind === 'class' ? x.s.meter ?? 0 : 0}>
+                  <Fragment set:html={plate(x.row)} />
+                </figure>
+              ))}
+            </template>
+          ))
+        }
+      </div>
+      <a class="stamp" id="orStamp" href={first ? hrefFor(first.rec.kind, first.rec.slug) : '/'}>Orrery · <b>{SETS[0].name}</b></a>
+    </div>
     <div class="hero-t">
       <h1>Every rule,<br /><span>on file.</span></h1>
       <p class="msg">
-        {fmt(total)} entries from {meta.sources.length} sources, under the 2014 rules and the 2024 rules. Each entry says which
-        rules it belongs to; where both have one, the page links the other.
+        {fmt(total)} entries from {meta.sources.length} sources, under the 2014 rules and the 2024 rules, indexed and cross-referenced. Each entry
+        says which rules it belongs to; where both have one, the page links the other.
       </p>
       <button type="button" class="hero-q" data-search-open>
         <Icon name="search" /><span>Name an entry: a spell, class, species, item…</span><kbd>/</kbd>
       </button>
       <div class="examples" aria-label="Try">
         <a href="/spells?school=Evocation&level=3">Evocation, level 3</a>
-        <a href="/spells?class=Druid&level=2">Druid spells, level 2</a>
+        <a href="/spells?damage=Fire&save=Dexterity">Fire, Dexterity save</a>
+        <a href="/spells?class=Druid&rules=2024%20rules">Druid spells, 2024</a>
         <a href="/magic-items?rarity=Very%20rare">Very rare items</a>
-        <a href="/subclasses?class=Wizard">Wizard subclasses</a>
+        <a href="/monsters?type=Dragon">Dragons</a>
       </div>
       <div class="tally">
         <div><b>{fmt(total)}</b><span>entries</span></div>
         <div><b>{fmt(by('spell')?.r2014 ?? 0)} / {fmt(by('spell')?.r2024 ?? 0)}</b><span>spells, 2014 / 2024</span></div>
         <div><b>{meta.sources.length}</b><span>sources</span></div>
       </div>
+      <div class="recent" id="recent" hidden>
+        <span class="recent-h">Recently viewed</span>
+        <div class="examples" id="recentList"></div>
+      </div>
     </div>
   </section>
 
   <div class="home-grid">
-    <section id="index" class="span">
-      <div class="blockh"><h2>Index</h2><p>Every section, with shortcuts into its most-used filters</p></div>
-      <div class="index-cols">
-        <table class="index">
+    <section>
+      <div class="blockh"><h2>Spells by <span id="mxAxisName">school</span></h2><p>Rows × level (C = cantrip). Select a cell to open the list</p></div>
+      <div class="mx-ctl">
+        <div class="seg" role="group" aria-label="Rows">
+          {MX.axes.map((a, i) => <button type="button" data-mxa={a.key} aria-pressed={i === 0 ? 'true' : 'false'}>{a.label}</button>)}
+        </div>
+        <div class="seg" role="group" aria-label="Spell list">
+          {MX_CLASSES.map((c, i) => <button type="button" data-mx={c} aria-pressed={i === 0 ? 'true' : 'false'}>{c}</button>)}
+        </div>
+        <div class="seg" role="group" aria-label="Rules">
+          {MX_RULES.map((c, i) => <button type="button" data-mxr={c} aria-pressed={i === 0 ? 'true' : 'false'}>{c}</button>)}
+        </div>
+      </div>
+      <div class="mx-scroll">
+        <table class="matrix" id="mx">
+          <caption class="sr-only">Spells by school and level</caption>
+          <thead><tr><th scope="col"><span class="sr-only">Row</span></th>{LEVELS.map((l) => <th scope="col">{lvLabel(l)}</th>)}</tr></thead>
           <tbody>
-            {
-              groups.map((g) => (
-                <Fragment>
-                  <tr class="grp"><td colspan="3" style={`--c:${GROUP_COLOR[g.group]}`}>{g.group}</td></tr>
-                  {g.sections.map((s) => {
-                    const m = by(s.kind);
-                    return (
-                      <tr style={`--c:${GROUP_COLOR[g.group]}`}>
-                        <td class="code">{sectionCode(s.kind)}</td>
-                        <td class="nm">
-                          <a href={`/${s.route}`}>{s.label}</a>
-                          <small>
-                            {fmt(countFor(meta, s.kind))} filed · 2014 {fmt(m?.r2014 ?? 0)} · 2024 {fmt(m?.r2024 ?? 0)}
-                          </small>
-                        </td>
-                        <td class="qf">
-                          {(SHORTCUTS[s.kind] ?? []).map((q) => <a href={`/${s.route}?${q.q}`}>{q.label}</a>)}
-                          {!SHORTCUTS[s.kind] && <span class="blurb">{s.blurb}</span>}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </Fragment>
-              ))
-            }
+            {mx0.rows.map((v, ri) => (
+              <tr>
+                <th scope="row">{v}</th>
+                {mx0.counts[keyOf('All', 'Both')][ri].map((n: number, li: number) => (
+                  <td>{n ? <a href={mxHref(mx0.field, v, LEVELS[li])} style={shade(n, mx0.max)} title={`${v}, ${LEVELS[li] === 'Cantrip' ? 'cantrip' : `level ${LEVELS[li]}`}: ${n}`}>{n}</a> : <span>·</span>}</td>
+                ))}
+              </tr>
+            ))}
           </tbody>
         </table>
       </div>
+      <script type="application/json" id="mxData" set:html={jsonForScript(MX)} />
+    </section>
+    <section>
+      <div class="blockh"><h2>Start here</h2><p>Entries people open first</p></div>
+      <div class="rel iconic">
+        {
+          iconic.map((rec) => (
+            <a href={hrefFor(rec.kind, rec.slug)}>
+              <Fragment set:html={plate(sigilRow(rec))} />
+              <span><b>{rec.name}</b><small>{sectionByKind(rec.kind)?.singular} · {rec.rs}</small></span>
+            </a>
+          ))
+        }
+      </div>
+    </section>
+    <section id="index" class="span">
+      <div class="blockh"><h2>Index</h2><p>Every section, with shortcuts into its most-used filter</p></div>
+      <div class="index-cols">
+        {
+          indexCols.map((col, ci) => (
+            <table class="index">
+              <tbody>
+                {col.map((g) => (
+                  <Fragment>
+                    <tr class="grp"><td colspan="3" style={`--c:${GROUP_COLOR[g.group]}`}>{g.group}</td></tr>
+                    {g.sections.map((s) => {
+                      const qs = shortcuts(s.kind, s.route);
+                      const m = by(s.kind);
+                      return (
+                        <tr style={`--c:${GROUP_COLOR[g.group]}`}>
+                          <td class="code">{sectionCode(s.kind)}</td>
+                          <td class="nm">
+                            <a href={`/${s.route}`}>{s.label}</a>
+                            <small>{fmt(countFor(meta, s.kind))} filed · 2014 {fmt(m?.r2014 ?? 0)} · 2024 {fmt(m?.r2024 ?? 0)}</small>
+                          </td>
+                          <td class="qf">
+                            {qs.length
+                              ? qs.map((q) => (
+                                  <a href={q.href}>
+                                    {q.label}
+                                    <small>{fmt(q.n)}</small>
+                                  </a>
+                                ))
+                              : samples(s.kind, s.route).map((q) => <a class="ent" href={q.href}>{q.label}</a>)}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </Fragment>
+                ))}
+                {ci === indexCols.length - 1 && (
+                  <Fragment>
+                    <tr class="grp"><td colspan="3">Tools</td></tr>
+                    <tr>
+                      <td class="code">··</td>
+                      <td class="nm"><a href="/characters/">Characters</a><small>5e sheets</small></td>
+                      <td class="qf"><a href="/reference/glossary/">Rules glossary</a><a href="/conditions">Conditions</a><a href="/rules">Rules</a></td>
+                    </tr>
+                  </Fragment>
+                )}
+              </tbody>
+            </table>
+          ))
+        }
+      </div>
     </section>
   </div>
-</Layout>
 
-<style>
-  .hero-5e { grid-template-columns: 1fr; }
-  .qf .blurb { font-size: 13px; color: var(--color-faint); }
-</style>
+  <script>
+    import { orrery } from '../scripts/sigil';
+    import { getRecent } from '../scripts/recent';
+
+    let scene: { stop(): void; nudge(): void } | null = null;
+
+    type Axis = { key: string; label: string; field: string; rows: string[]; counts: Record<string, number[][]>; max: number };
+    function matrix() {
+      const data = document.getElementById('mxData');
+      const table = document.getElementById('mx');
+      if (!data || !table || table.dataset.init) return;
+      table.dataset.init = '1';
+      const MX: { classes: string[]; rules: string[]; levels: string[]; axes: Axis[] } = JSON.parse(data.textContent || '{}');
+      let axis = MX.axes[0],
+        cls = 'All',
+        rs = 'Both';
+      const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+      const shade = (n: number) => {
+        const l = Math.round(96 - Math.min(1, Math.sqrt(n / axis.max)) * 96);
+        return `--c:hsl(0 0% ${l}%);--t:${l < 55 ? '#fff' : '#000'}`;
+      };
+      const href = (v: string, lv: string) =>
+        `/spells?${axis.field}=${encodeURIComponent(v)}&level=${encodeURIComponent(lv)}${cls === 'All' ? '' : `&class=${encodeURIComponent(cls)}`}${rs === 'Both' ? '' : `&rules=${encodeURIComponent(`${rs} rules`)}`}`;
+      const draw = () => {
+        const rows = axis.counts[`${rs}|${cls}`];
+        table.querySelector('tbody')!.innerHTML = axis.rows
+          .map((v, ri) => {
+            const cells = rows[ri]
+              .map((n, li) => {
+                const lv = MX.levels[li];
+                return `<td>${n ? `<a href="${href(v, lv)}" style="${shade(n)};--i:${li + ri}" title="${esc(v)}, ${lv === 'Cantrip' ? 'cantrip' : `level ${lv}`}: ${n}">${n}</a>` : '<span>·</span>'}</td>`;
+              })
+              .join('');
+            return `<tr><th scope="row">${esc(v)}</th>${cells}</tr>`;
+          })
+          .join('');
+        table.querySelector('caption')!.textContent = `Spells by ${axis.label.toLowerCase()} and level${cls === 'All' ? '' : ` on the ${cls} list`}${rs === 'Both' ? '' : `, ${rs} rules`}`;
+        const name = document.getElementById('mxAxisName');
+        if (name) name.textContent = axis.label.toLowerCase();
+        table.classList.remove('mx-in');
+        void table.offsetWidth;
+        table.classList.add('mx-in');
+      };
+      document.querySelector('.mx-ctl')?.addEventListener('click', (e) => {
+        const b = (e.target as Element).closest<HTMLElement>('[data-mx],[data-mxa],[data-mxr]');
+        if (!b) return;
+        const attr = b.dataset.mxa ? 'data-mxa' : b.dataset.mxr ? 'data-mxr' : 'data-mx';
+        document.querySelectorAll(`[${attr}]`).forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+        if (b.dataset.mxa) axis = MX.axes.find((a) => a.key === b.dataset.mxa) ?? axis;
+        else if (b.dataset.mxr) rs = b.dataset.mxr;
+        else cls = b.dataset.mx ?? 'All';
+        draw();
+      });
+    }
+    const init = () => {
+      scene?.stop();
+      scene = null;
+      const host = document.getElementById('orrery');
+      if (!host) return;
+      const stamp = document.getElementById('orStamp') as HTMLAnchorElement | null;
+      scene = orrery(host, (fig, set) => {
+        if (!stamp) return;
+        stamp.href = fig.dataset.href ?? '/';
+        stamp.innerHTML = '';
+        stamp.append(`Orrery · ${set} · `, Object.assign(document.createElement('b'), { textContent: fig.dataset.name ?? '' }), ' · open →');
+      });
+      matrix();
+      const recent = getRecent().slice(0, 6);
+      const box = document.getElementById('recent');
+      const list = document.getElementById('recentList');
+      if (box && list && recent.length) {
+        list.replaceChildren(...recent.map((r) => Object.assign(document.createElement('a'), { href: r.h, textContent: r.n })));
+        box.hidden = false;
+      }
+    };
+    document.addEventListener('astro:page-load', init);
+    document.addEventListener('astro:before-swap', () => {
+      scene?.stop();
+      scene = null;
+    });
+    document.addEventListener('keydown', () => scene?.nudge());
+  </script>
+</Layout>
