@@ -11,8 +11,8 @@
 //   data-dyn="name"                              a block redrawn when what it shows changes
 import {
   ABILITIES, AB_NAME, SKILLS, SKILL_BY_NAME, normalize, derive, signed, itemFromCodex,
-  planLevel, applyLevel, splitOptions, backgroundSkills, SPECIES_SKIP, removeLevel, featAbility, prereqProblems, speciesBonuses, setGrant, spellLimits, resources, restResources, granted,
-  type Sheet, type Derived, type Ab, type Grant, type RClass, type RSub,
+  planLevel, applyLevel, splitOptions, backgroundSkills, SPECIES_SKIP, removeLevel, featAbility, prereqProblems, speciesBonuses, setGrant, spellLimits, resources, restResources, granted, fxFor, fxKeys,
+  type Sheet, type Derived, type Effect, type EffMod, type Ab, type Grant, type RClass, type RSub,
 } from '../lib/sheet5e';
 import { api, ask, esc, getPin, setPin, when, ApiError, type Loaded } from './api';
 
@@ -87,7 +87,7 @@ export function initSheet5e() {
   function draw() {
     const scroll = window.scrollY;
     form.innerHTML = [
-      drawHead(), drawClasses(), drawAbilities(), drawCombat(), drawAttacks(), drawSpells(), drawFeatures(), drawGear(), drawStory(),
+      drawHead(), drawClasses(), drawAbilities(), drawCombat(), drawEffects(), drawAttacks(), drawSpells(), drawFeatures(), drawGear(), drawStory(),
     ].join('');
     dynSig.clear();
     recalc();
@@ -228,7 +228,7 @@ export function initSheet5e() {
       )
       .join('');
     return sec(
-      '04',
+      '05',
       'Attacks',
       `<div class="s5-scroll"><table class="cs-t s5-attacks"><thead><tr><th>Name</th><th>Ability</th><th>Prof</th><th>Magic</th><th>To hit</th><th>Damage</th><th>Type</th><th>+Mod</th><th>Total</th><th>Notes</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="11" class="s5-empty">No attacks yet. Weapons added from the Codex add their attack here.</td></tr>'}</tbody></table></div>
 <div class="cs-adds"><button type="button" class="cmp-btn cs-primary" data-pick="weapon">+ Weapon from the Codex</button><button type="button" class="cmp-btn" data-add="attacks">+ Attack</button></div>`,
@@ -251,7 +251,7 @@ export function initSheet5e() {
       )
       .join('');
     return sec(
-      '05',
+      '06',
       'Spellcasting',
       `<div data-dyn="casting"></div><div data-dyn="slots"></div><div data-dyn="limits"></div>
 ${lists || '<p class="s5-empty">No spells yet.</p>'}
@@ -270,7 +270,7 @@ ${lists || '<p class="s5-empty">No spells yet.</p>'}
       )
       .join('');
     return sec(
-      '06',
+      '07',
       'Features & traits',
       `${rows || '<p class="s5-empty">No features yet. “Add class &amp; species features” fills them in from the Codex.</p>'}
 <div class="cs-adds"><button type="button" class="cmp-btn cs-primary" data-pick="feat">+ Feat from the Codex</button><button type="button" class="cmp-btn" data-add="features">+ Feature</button></div>
@@ -326,7 +326,7 @@ ${drawGrantedProfs()}`,
       )
       .join('');
     return sec(
-      '07',
+      '08',
       'Equipment',
       `<div class="s5-scroll"><table class="cs-t s5-inv"><thead><tr><th>Worn</th><th>Item</th><th>Kind</th><th>Qty</th><th>Lb each</th><th>AC</th><th>AC bonus</th><th>Attuned</th><th>Notes</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="10" class="s5-empty">Nothing carried yet.</td></tr>'}</tbody></table></div>
 <div class="cs-adds"><button type="button" class="cmp-btn cs-primary" data-pick="equipment">+ Equipment</button><button type="button" class="cmp-btn" data-pick="magic">+ Magic item</button><button type="button" class="cmp-btn" data-add="inventory">+ Item</button></div>
@@ -336,9 +336,70 @@ ${drawGrantedProfs()}`,
     );
   };
 
+  // Effect targets, for the modifier pickers.
+  const FX_TARGETS: [string, string][] = [
+    ...ABILITIES.map((a): [string, string] => [a, `${AB_NAME[a]} score`]),
+    ...ABILITIES.map((a): [string, string] => [`check:${a}`, `${AB_NAME[a]} checks`]),
+    ...ABILITIES.map((a): [string, string] => [`save:${a}`, `${AB_NAME[a]} saves`]),
+    ['save:all', 'All saves'], ['skill:all', 'All skills'],
+    ...SKILLS.map(([k, n]): [string, string] => [`skill:${k}`, n]),
+    ['ac', 'Armor class'], ['init', 'Initiative'], ['speed', 'Speed'], ['hpmax', 'Max HP'],
+    ['attack', 'Attack rolls'], ['damage', 'Weapon damage'], ['spelldc', 'Spell save DC'], ['spellatk', 'Spell attack'],
+  ];
+  const FX_KINDS: [string, string][] = [['bonus', 'Bonus'], ['set', 'Set score to'], ['adv', 'Advantage'], ['dis', 'Disadvantage']];
+
+  // Blood Hunter mutagens (Order of the Mutant) as effect presets, scaled by Blood Hunter level.
+  const bhLevel = () => sh.classes.filter((c) => base(c.slug) === 'blood-hunter').reduce((t, c) => t + c.levels, 0);
+  const MUTAGENS: Record<string, (L: number) => { mods: [string, EffMod['kind'], number?][]; note?: string }> = {
+    Aether: () => ({ mods: [['check:str', 'dis'], ['check:dex', 'dis']], note: 'Flying speed 20 ft for 1 hour.' }),
+    Alluring: () => ({ mods: [['check:cha', 'adv'], ['init', 'dis']] }),
+    Celerity: (L) => ({ mods: [['dex', 'bonus', L >= 18 ? 5 : L >= 11 ? 4 : 3], ['save:wis', 'dis']], note: 'Dexterity maximum rises by the same amount.' }),
+    Conversant: () => ({ mods: [['check:int', 'adv'], ['check:wis', 'dis']] }),
+    Cruelty: () => ({ mods: [['save:int', 'dis'], ['save:wis', 'dis'], ['save:cha', 'dis']], note: 'Attack action: one extra weapon attack as a bonus action.' }),
+    Deftness: () => ({ mods: [['check:dex', 'adv'], ['check:wis', 'dis']] }),
+    Embers: () => ({ mods: [], note: 'Resistance to fire, vulnerability to cold.' }),
+    Gelid: () => ({ mods: [], note: 'Resistance to cold, vulnerability to fire.' }),
+    Impermeable: () => ({ mods: [], note: 'Resistance to piercing, vulnerability to slashing.' }),
+    Mobility: (L) => ({ mods: [['check:str', 'dis']], note: `Immune to grappled and restrained${L >= 11 ? ' and paralyzed' : ''}.` }),
+    Nighteye: () => ({ mods: [], note: 'Darkvision +60 ft. Disadvantage on attacks and sight-based Perception in sunlight.' }),
+    Percipient: () => ({ mods: [['check:wis', 'adv'], ['check:cha', 'dis']] }),
+    Potency: (L) => ({ mods: [['str', 'bonus', L >= 18 ? 5 : L >= 11 ? 4 : 3], ['save:dex', 'dis']], note: 'Strength maximum rises by the same amount.' }),
+    Precision: () => ({ mods: [['save:str', 'dis']], note: 'Weapon attacks crit on 19–20.' }),
+    Rapidity: (L) => ({ mods: [['speed', 'bonus', L >= 15 ? 15 : 10], ['check:int', 'dis']] }),
+    Reconstruction: () => ({ mods: [['speed', 'bonus', -10]], note: 'For 1 hour: below half HP (and above 0), regain HP equal to proficiency bonus at the start of each turn.' }),
+    Sagacity: (L) => ({ mods: [['int', 'bonus', L >= 18 ? 5 : L >= 11 ? 4 : 3], ['save:cha', 'dis']], note: 'Intelligence maximum rises by the same amount.' }),
+    Shielded: () => ({ mods: [], note: 'Resistance to slashing, vulnerability to bludgeoning.' }),
+    Unbreakable: () => ({ mods: [], note: 'Resistance to bludgeoning, vulnerability to piercing.' }),
+    Vermillion: () => ({ mods: [], note: 'One extra Blood Maledict use. Disadvantage on death saving throws.' }),
+  };
+
+  const drawEffects = () => {
+    const rows = sh.effects
+      .map((e, i) => {
+        const mods = e.mods
+          .map((m, j) => `<div class="s5-fxmod">${sel(`effects.${i}.mods.${j}.target`, FX_TARGETS)}${sel(`effects.${i}.mods.${j}.kind`, FX_KINDS)}${m.kind === 'bonus' || m.kind === 'set' ? inp(`effects.${i}.mods.${j}.value`, 'num', 'class="cs-num" aria-label="Value"') : ''}<button type="button" class="cmp-btn s5-x" data-delmod="${i}.${j}" aria-label="Remove modifier">×</button></div>`)
+          .join('');
+        return `<div class="s5-fx${e.on ? '' : ' is-off'}">
+  <div class="s5-fx-h"><label class="cs-check">${chk(`effects.${i}.on`, 'aria-label="Active"')}<span>On</span></label>${inp(`effects.${i}.name`, 'text', 'class="s5-fname" placeholder="Effect name" aria-label="Effect"')}${del('effects', i)}</div>
+  ${mods}<div class="s5-fx-f"><button type="button" class="cmp-btn" data-addmod="${i}">+ Modifier</button>${inp(`effects.${i}.note`, 'text', 'placeholder="Note (what the sheet can’t count)" aria-label="Note" class="cs-grow"')}</div>
+</div>`;
+      })
+      .join('');
+    const mut = bhLevel() > 0 || sh.effects.some((e) => /^Mutagen: /.test(e.name))
+      ? `<select data-mutagen aria-label="Add a mutagen"><option value="">+ Mutagen…</option>${Object.keys(MUTAGENS).map((k) => `<option>${k}</option>`).join('')}</select>`
+      : '';
+    return sec(
+      '04',
+      'Effects',
+      `${rows || '<p class="s5-empty">No effects. Add one for a spell, item, mutagen or condition.</p>'}
+<div class="cs-adds"><button type="button" class="cmp-btn cs-primary" data-add="effects">+ Effect</button>${mut}</div>
+<p class="cs-hint">Switched-on effects change the numbers they target. A changed number is outlined; ▲ marks advantage, ▼ disadvantage. Hover it for the effects behind it.</p>`,
+    );
+  };
+
   const drawStory = () =>
     sec(
-      '08',
+      '09',
       'Story & notes',
       `<div class="s5-story">${lab('Personality traits', area('story.personality'))}${lab('Ideals', area('story.ideals'))}${lab('Bonds', area('story.bonds'))}${lab('Flaws', area('story.flaws'))}${lab('Appearance', area('header.appearance'))}</div>
 ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes', 6))}`,
@@ -358,7 +419,9 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
       sh.background.name, `${sh.ruleset} rules`,
     ].filter(Boolean).join(' · ');
     q('[data-o-hp]')!.textContent = `${sh.combat.hp}/${d.hpMax}${sh.combat.tempHp ? ` +${sh.combat.tempHp}` : ''}`;
-    q('[data-o-speed]')!.textContent = `${sh.combat.speed} ft`;
+    q('[data-o-speed]')!.textContent = `${d.speed} ft`;
+    markFx(q('[data-o-speed]')!, 'speed');
+    form.querySelectorAll<HTMLElement>('[data-o]').forEach((o) => markFx(o, o.dataset.o!));
     q('[data-o-dc]')!.textContent = d.casting.length ? [...new Set(d.casting.map((c) => c.dc))].join(' / ') : '—';
     q('[data-o-att]')!.textContent = `${sh.inventory.filter((i) => i.attuned).length}/3`;
     form.querySelector<HTMLInputElement>('[data-f="combat.hp"]')?.classList.toggle('is-bad', sh.combat.hp > d.hpMax + 0 && sh.combat.hpMaxOverride === null && d.hpMax > 0);
@@ -416,6 +479,23 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
   }
 
   // A block redrawn only when what it shows changes (so typing into it keeps focus).
+  /** Outline a number that effects change, mark advantage/disadvantage, and name the effects in its tooltip. */
+  function markFx(el: HTMLElement, path: string) {
+    const keys = fxKeys(path);
+    const f = keys.length ? fxFor(d.fx, keys) : null;
+    const on = !!f && f.from.length > 0;
+    el.classList.toggle('s5-fxd', on);
+    el.classList.toggle('s5-fx-up', on && (f!.bonus > 0 || f!.set > 0));
+    el.classList.toggle('s5-fx-down', on && f!.bonus < 0);
+    const ad = on ? (f!.adv && !f!.dis ? '▲' : f!.dis && !f!.adv ? '▼' : f!.adv && f!.dis ? '▲▼' : '') : '';
+    if (ad) el.dataset.adv = ad;
+    else delete el.dataset.adv;
+    if (on) {
+      const bits = [f!.bonus ? signed(f!.bonus) : '', f!.set ? `at least ${f!.set}` : '', f!.adv ? 'advantage' : '', f!.dis ? 'disadvantage' : ''].filter(Boolean);
+      el.title = `${bits.join(', ')}: ${f!.from.join(', ')}${f!.adv && f!.dis ? ' (they cancel)' : ''}`;
+    } else el.removeAttribute('title');
+  }
+
   function dyn(name: string, sig: unknown, html: () => string) {
     const el = form.querySelector<HTMLElement>(`[data-dyn="${name}"]`);
     if (!el) return;
@@ -529,11 +609,19 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
   });
   form.addEventListener('change', (e) => {
     const el = e.target as HTMLInputElement;
+    if (el.matches('[data-mutagen]')) {
+      const name = (el as unknown as HTMLSelectElement).value;
+      const m = MUTAGENS[name]?.(bhLevel());
+      if (!m) return;
+      const eff: Effect = { name: `Mutagen: ${name}`, on: true, note: m.note ?? '', mods: m.mods.map(([target, kind, value]) => ({ target, kind, value: value ?? 0 })) };
+      sh.effects.push(eff);
+      return changed(true);
+    }
     const path = el.dataset.f;
     if (!path || (el.type !== 'checkbox' && el.tagName !== 'SELECT')) return;
     setField(el, path);
     // The rules set and the classes table change what other sections show.
-    changed(path === 'ruleset' || /^classes\./.test(path));
+    changed(path === 'ruleset' || /^classes\./.test(path) || /^effects\.\d+\.(on|mods)/.test(path));
   });
   function setField(el: HTMLInputElement, path: string) {
     // At full hit points, a hand edit that raises the maximum (levels, hit die, Con) keeps them full.
@@ -553,7 +641,7 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
     const t = e.target as HTMLElement;
     const delBtn = t.closest<HTMLElement>('[data-del]');
     if (delBtn) {
-      const list = delBtn.dataset.del as 'classes' | 'attacks' | 'spells' | 'features' | 'inventory';
+      const list = delBtn.dataset.del as 'classes' | 'attacks' | 'spells' | 'features' | 'inventory' | 'effects';
       (sh[list] as unknown[]).splice(Number(delBtn.dataset.i), 1);
       return changed(true);
     }
@@ -565,11 +653,23 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
         spells: { name: '', level: 0 },
         features: { name: '' },
         inventory: { name: '' },
+        effects: { name: '', mods: [{ target: 'ac', kind: 'bonus', value: 1 }] },
       };
       const n = normalize({ [add]: [blank[add]] }) as any;
       const wasFull = add === 'classes' && sh.combat.hp === d.hpMax && sh.combat.hpMaxOverride === null;
       (sh as any)[add].push(n[add][0]);
       if (wasFull) sh.combat.hp = derive(sh).hpMax;
+      return changed(true);
+    }
+    const am = t.closest<HTMLElement>('[data-addmod]')?.dataset.addmod;
+    if (am != null) {
+      sh.effects[Number(am)]?.mods.push({ target: 'ac', kind: 'bonus', value: 1 });
+      return changed(true);
+    }
+    const dm = t.closest<HTMLElement>('[data-delmod]')?.dataset.delmod;
+    if (dm != null) {
+      const [i, j] = dm.split('.').map(Number);
+      sh.effects[i]?.mods.splice(j, 1);
       return changed(true);
     }
     const up = t.closest<HTMLElement>('[data-lvl-up]')?.dataset.lvlUp;

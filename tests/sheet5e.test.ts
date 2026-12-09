@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   normalize, newSheet, derive, mod, profBonus, spellSlots, pactMagic, parseAc, classFromCodex, itemFromCodex, type ClassEntry,
-  planLevel, applyLevel, removeLevel, splitOptions, featAbility, profsFromText, backgroundSkills, prereqProblems, speciesBonuses, spellLimits, resources, restResources, type RClass, type RSub,
+  planLevel, applyLevel, removeLevel, splitOptions, featAbility, profsFromText, backgroundSkills, prereqProblems, speciesBonuses, spellLimits, resources, restResources, fxFor, fxKeys, type RClass, type RSub,
 } from '../src/lib/sheet5e.ts';
 
 const cls = (p: Partial<ClassEntry>): ClassEntry => ({ slug: '', name: 'X', levels: 1, subclass: '', hitDie: 8, caster: 'none', castAbility: '', hp: [], ...p });
@@ -324,4 +324,25 @@ test('blood hunter: maledict, mutant mutagens, profane soul pact', () => {
   const d = derive(ps) as any;
   assert.deepEqual([d.pact.slots, d.pact.level], [2, 2]);
   assert.equal(spellLimits(ps, rc)[0].leveled, 4);
+});
+
+test('effects: bonuses, set scores, advantage marks and passive ±5', () => {
+  const sh = sheet({ abilities: { str: { base: 14 }, dex: { base: 12 }, con: { base: 10 }, int: { base: 10 }, wis: { base: 10 }, cha: { base: 10 } },
+    combat: { speed: 30 }, classes: [cls({ levels: 1, hitDie: 10 })],
+    effects: [
+      { name: 'Mutagen: Potency', on: true, mods: [{ target: 'str', kind: 'bonus', value: 3 }, { target: 'save:dex', kind: 'dis' }] },
+      { name: 'Ring', on: true, mods: [{ target: 'ac', kind: 'bonus', value: 1 }, { target: 'skill:perception', kind: 'adv' }, { target: 'speed', kind: 'bonus', value: 10 }] },
+      { name: 'Gauntlets', on: true, mods: [{ target: 'con', kind: 'set', value: 19 }] },
+      { name: 'Off', on: false, mods: [{ target: 'ac', kind: 'bonus', value: 5 }] },
+    ] });
+  const d = derive(sh);
+  assert.equal(d.scores.str, 17);
+  assert.equal(d.scores.con, 19);
+  assert.equal(d.ac.total, 12);
+  assert.equal(d.speed, 40);
+  assert.equal(d.passive.perception, 15);
+  const f = fxFor(d.fx, fxKeys('saves.dex'));
+  assert.equal(f.dis, true);
+  assert.deepEqual(f.from, ['Mutagen: Potency']);
+  assert.equal(fxFor(d.fx, fxKeys('skills.athletics')).bonus, 0);
 });
