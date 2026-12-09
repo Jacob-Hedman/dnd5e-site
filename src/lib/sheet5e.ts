@@ -70,7 +70,8 @@ export interface Grant {
  */
 export type EffKind = 'bonus' | 'set' | 'adv' | 'dis';
 export interface EffMod { target: string; kind: EffKind; value: number }
-export interface Effect { name: string; on: boolean; mods: EffMod[]; note: string }
+/** `until`: when it ends by itself ('short' or 'long' rest ends it; '' = until removed). */
+export interface Effect { name: string; on: boolean; mods: EffMod[]; note: string; until: '' | 'short' | 'long' }
 /** What effects do to one target: total bonus, advantage/disadvantage, and the effects behind it. */
 export interface Fx { bonus: number; set: number; adv: boolean; dis: boolean; from: string[] }
 
@@ -181,7 +182,7 @@ export function normalize(raw: any): Sheet {
     pactUsed: Math.max(0, n(r.pactUsed)),
     features: arr(r.features).map((x: any) => ({ name: s(x?.name), source: s(x?.source), text: s(x?.text), uses: s(x?.uses) })),
     effects: arr(r.effects).filter((e: any) => e && typeof e === 'object').map((e: any) => ({
-      name: s(e.name), on: e.on !== false, note: s(e.note), mods: normMods(e.mods),
+      name: s(e.name), on: e.on !== false, note: s(e.note), mods: normMods(e.mods), until: e.until === 'short' || e.until === 'long' ? e.until : '',
     })),
     grants: arr(r.grants).filter((g: any) => g && typeof g === 'object' && g.src).map(normGrant),
     resUsed: Object.fromEntries(Object.entries(r.resUsed && typeof r.resUsed === 'object' ? r.resUsed : {}).map(([k, v]) => [k, Math.max(0, n(v))])),
@@ -333,7 +334,7 @@ export function effectsOf(sh: Sheet): Record<string, Fx> {
   const out: Record<string, Fx> = {};
   const fromItems: Effect[] = sh.inventory
     .filter((i) => i.mods.length && i.equipped && (!i.attune || i.attuned))
-    .map((i) => ({ name: i.name || 'Item', on: true, mods: i.mods, note: '' }));
+    .map((i) => ({ name: i.name || 'Item', on: true, mods: i.mods, note: '', until: '' as const }));
   for (const e of [...sh.effects, ...fromItems]) {
     if (!e.on) continue;
     for (const m of e.mods) {
