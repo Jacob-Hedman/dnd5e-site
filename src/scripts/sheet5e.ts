@@ -721,12 +721,18 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
     if (!sh.classes.length && !/^#tab-/.test(location.hash)) setTab('build');
     status(`Saved ${when(r.updated)}`);
     const addQ = new URLSearchParams(location.search).get('add');
-    if (!rulesCache || addQ)
+    if (!rulesCache || addQ || new URLSearchParams(location.search).get('guide'))
       rules()
         .then((R) => {
           rulesCache = R;
           recalc();
           if (addQ) addFromEntry(addQ, R);
+          if (new URLSearchParams(location.search).get('guide')) {
+            const u = new URL(location.href);
+            u.searchParams.delete('guide');
+            window.history.replaceState(null, '', u.toString());
+            guide();
+          }
         })
         .catch(() => {});
     document.title = `${sh.header.name || 'Character'} · Character sheet`;
@@ -1101,7 +1107,7 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
     // 5. class and level
     v = await ask(root, step(5, 'Class and level'), `${intro('Now the class. New characters usually start at level 1; your DM may say otherwise.')}
 <label class="cs-hf"><input name="lv" inputmode="numeric" value="1" /><span>Starting level</span></label>`, 'Choose a class');
-    if (v) {
+    while (v) {
       const before = sh.classes.length;
       await pickFromCodex('class');
       const c = sh.classes[before];
@@ -1111,6 +1117,10 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
         await levelUp(c.slug);
         if (c.levels === had) break;
       }
+      const total = sh.classes.reduce((t, x) => t + x.levels, 0);
+      if (!c || total >= 20) break;
+      v = await ask(root, step(5, 'Another class?'), `${intro(`Level ${total} so far (${esc(sh.classes.map((x) => `${x.name} ${x.levels}`).join(' / '))}). Multiclassing? Add the next class and its levels; otherwise Cancel to go on.`)}
+<label class="cs-hf"><input name="lv" inputmode="numeric" value="1" /><span>Levels in the next class</span></label>`, 'Add another class');
     }
     // 6. gear
     if (await ask(root, step(6, 'Gear'), intro('Weapons, armour and gear. Your class and background list starting equipment on their pages. Tick Worn for armour and Wielded for weapons afterwards on the Gear tab.'), 'Add items')) {
