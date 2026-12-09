@@ -21,7 +21,7 @@ async function render(box: HTMLElement) {
     const sorted = [...rows].sort((a: ListRow, b: ListRow) => Number(b.id === last) - Number(a.id === last));
     box.innerHTML =
       sorted
-        .map((r) => `<button type="button" role="menuitem" data-addto="${esc(r.id)}">${esc(r.name)}${r.locked ? ' <i class="add-lock">PIN</i>' : ''}<small>${esc(r.summary || 'No species or class yet')}</small></button>`)
+        .map((r) => `<button type="button" role="menuitem" data-addto="${esc(r.id)}">${esc(r.name)}${r.locked ? ' <i class="add-lock">PIN</i>' : ''}<small>${esc(r.summary || 'No race or class yet')}</small></button>`)
         .join('') + '<button type="button" role="menuitem" data-addto="new" class="add-new">+ New character with this<small>starts a sheet in the library</small></button>';
   } catch (e: any) {
     box.innerHTML = `<p class="add-note">${esc(e.message)}</p>`;

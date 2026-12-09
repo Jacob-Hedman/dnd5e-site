@@ -22,6 +22,10 @@ const TABS: [string, string, string][] = [
       <a class="cs-back" href="/characters/">← Characters</a>
       <span class="cs-status" data-status aria-live="polite">Loading…</span>
       <span class="cs-tools">
+        <span class="cs-undo" role="group" aria-label="Undo and redo">
+          <button type="button" class="cmp-btn" data-act="undo" disabled title="Undo the last change (Ctrl+Z)" aria-label="Undo">↶ Undo</button>
+          <button type="button" class="cmp-btn" data-act="redo" disabled title="Redo (Ctrl+Y)" aria-label="Redo">↷</button>
+        </span>
         <span class="cs-mode" role="group" aria-label="Sheet mode">
           <button type="button" data-mode="play" aria-pressed="true" title="Play: a clean sheet to read and roll from">Play</button>
           <button type="button" data-mode="edit" aria-pressed="false" title="Edit: every field, add and remove rows">Edit</button>
@@ -52,7 +56,7 @@ const TABS: [string, string, string][] = [
       <form method="dialog">
         <h2 data-dlg-title></h2>
         <div data-dlg-body></div>
-        <menu><button value="cancel" class="cmp-btn">Cancel</button><button value="ok" class="cmp-btn cs-primary" data-dlg-ok>OK</button></menu>
+        <menu><button value="back" class="cmp-btn s5-back" data-dlg-back hidden>← Back</button><button value="cancel" class="cmp-btn">Cancel</button><button value="ok" class="cmp-btn cs-primary" data-dlg-ok>OK</button></menu>
       </form>
     </dialog>
   </div>

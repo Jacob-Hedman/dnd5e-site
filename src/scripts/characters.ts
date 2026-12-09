@@ -22,7 +22,7 @@ export function initCharacters() {
           .map(
             (r) => `<li class="ch-row">
   <a class="ch-open" href="/characters/sheet/?id=${esc(r.id)}"><span><b>${esc(r.name)}</b>${r.locked ? ' <span class="ch-lock" title="Protected with a PIN">PIN</span>' : ''}</span>
-    <span class="ch-sum">${esc(r.summary || 'No species or class yet')}</span></a>
+    <span class="ch-sum">${esc(r.summary || 'No race or class yet')}</span></a>
   <span class="ch-meta">${r.player ? `${esc(r.player)} · ` : ''}edited ${esc(when(r.updated))}</span>
   <span class="ch-acts"><button type="button" class="cmp-btn" data-dup="${esc(r.id)}">Duplicate</button><button type="button" class="cmp-btn" data-del="${esc(r.id)}">Delete</button></span>
 </li>`,
@@ -52,7 +52,7 @@ export function initCharacters() {
               .map(
                 (r) => `<li class="ch-row">
   <span class="ch-open"><span><b>${esc(r.name)}</b>${r.locked ? ' <span class="ch-lock" title="Protected with a PIN">PIN</span>' : ''}</span>
-    <span class="ch-sum">${esc(r.summary || 'No species or class yet')}</span></span>
+    <span class="ch-sum">${esc(r.summary || 'No race or class yet')}</span></span>
   <span class="ch-meta">${r.player ? `${esc(r.player)} · ` : ''}deleted ${esc(when(r.deleted))}</span>
   <span class="ch-acts"><button type="button" class="cmp-btn" data-restore="${esc(r.id)}">Restore</button></span>
 </li>`,
@@ -80,7 +80,7 @@ export function initCharacters() {
         'New character',
         '<label class="cs-hf"><input name="name" autocomplete="off" /><span>Character name</span></label><label class="cs-hf"><input name="player" autocomplete="off" /><span>Player</span></label>' +
           '<label class="cs-hf"><select name="ruleset"><option value="2024">2024 rules (Player’s Handbook 2024)</option><option value="2014">2014 rules (Player’s Handbook 2014)</option></select><span>Rules</span></label>' +
-          '<label class="cs-hf"><select name="setup"><option value="guide">Setup wizard: class, species, background, skills and choices step by step</option><option value="blank">Blank sheet: fill it in myself</option></select><span>How to start</span></label>',
+          '<label class="cs-hf"><select name="setup"><option value="guide">Setup wizard: class, race, background, skills and choices step by step</option><option value="blank">Blank sheet: fill it in myself</option></select><span>How to start</span></label>',
         'Create',
       );
       if (!v) return;

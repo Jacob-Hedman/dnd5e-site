@@ -97,7 +97,7 @@ export function renderPrint(sh: Sheet, d: Derived, res: Resource[], o: PrintOpts
   const sig = sh.classes.filter((c) => c.levels > 0 && o.sigils[c.slug]).slice(0, 3).map((c) => `<span class="ph-sig">${o.sigils[c.slug]}</span>`).join('');
   const portrait = sh.header.portrait ? `<span class="ph-por" style="background-image:url(${esc(sh.header.portrait)})"></span>` : '';
   const ident = [
-    sh.species.name && ['Species', sh.species.name], sh.background.name && ['Background', sh.background.name],
+    sh.species.name && ['Race', sh.species.name], sh.background.name && ['Background', sh.background.name],
     sh.header.alignment && ['Alignment', sh.header.alignment], sh.header.size && ['Size', sh.header.size], sh.header.player && ['Player', sh.header.player],
   ].filter(Boolean) as string[][];
   const xp = d.xpNext ? `${sh.header.xp.toLocaleString('en-US')} / ${d.xpNext.toLocaleString('en-US')} XP` : `${sh.header.xp.toLocaleString('en-US')} XP`;

@@ -47,7 +47,7 @@ if (db5e) {
     rows: [
       ['Classes', distinct('class')],
       ['Subclasses', distinct('subclass')],
-      ['Species & races', distinct('species', 'parent_slug IS NULL')],
+      ['Races', distinct('species', 'parent_slug IS NULL')],
       ['Backgrounds', distinct('background')],
       ['Feats', distinct('feat')],
       ['Spells', distinct('spell')],

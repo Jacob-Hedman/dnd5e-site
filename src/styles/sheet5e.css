@@ -251,3 +251,25 @@ tr:hover td .s5-fxb, td .s5-fxb:focus-visible { opacity: 1; }
 .s5-plan-req.is-bad { color: var(--color-red); }
 .s5-plan-tot { font: 600 14px var(--font-sans); margin-top: 10px; }
 .s5-skillpick label:has(input:disabled) { opacity: .5; }
+
+/* Rules text on the sheet: highlighted in Play (the Codex's marks, a bit louder), plain textarea in Edit. */
+.s5-rt { display: none; font: 400 14px/1.5 var(--font-sans); padding: 4px 2px 2px; }
+.s5-rt p { margin: 0 0 4px; }
+.is-play .s5-rt { display: block; }
+.is-play .s5-rt + textarea { display: none; }
+.s5-rt .rl-time { background: #000; color: #fff; padding: 0 .35em; border-radius: 2px; }
+.s5-rt .rl-dice { font-weight: 800; }
+.s5-rt .rl-dc, .s5-rt .rl-save { box-shadow: inset 0 0 0 1.5px #000; }
+.s5-rt .rl-cond { font-weight: 700; }
+.s5-rt .rl-dmg { font-weight: 700; }
+
+/* Items: the character's own copy, fully editable in Edit mode */
+.s5-playonly { display: none; }
+.is-play .s5-playonly { display: block; }
+.is-play span.s5-playonly { display: inline; }
+.s5-src { display: block; font: 500 11px var(--font-mono); color: var(--color-faint); margin: 2px 0 4px; }
+.s5-iatk { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 4px 8px; margin: 6px 0; padding: 6px 8px; border-left: 4px solid var(--color-red); background: var(--color-surface); }
+.s5-iatk-h { grid-column: 1 / -1; font: 700 12px var(--font-mono); text-transform: uppercase; }
+.s5-idesc { display: grid; grid-template-columns: minmax(0, 1fr) 110px; gap: 6px; margin-top: 4px; }
+@media (max-width: 760px) { .s5-idesc { grid-template-columns: minmax(0, 1fr); } }
+.s5-inote { font: 400 13px/1.45 var(--font-sans); }
