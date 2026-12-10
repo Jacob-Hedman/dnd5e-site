@@ -399,3 +399,10 @@ output.is-typed { text-decoration: underline wavy #b07d00; text-underline-offset
 .s5-left .cmp-btn { flex: none; }
 .s5-tbadge { display: inline-grid; place-items: center; min-width: 18px; height: 18px; margin-left: 6px; padding: 0 4px; border-radius: 9px; background: var(--color-red); color: #fff; font: 800 11px var(--font-mono); }
 .s5-sbadge { margin-left: 10px; vertical-align: middle; padding: 2px 8px; background: var(--color-red); color: #fff; font: 700 12px var(--font-mono); text-transform: uppercase; }
+/* Spell picker. */
+.s5-spf { flex-wrap: wrap; gap: 6px 10px; }
+.s5-spf select { width: auto; }
+.s5-lvh { position: sticky; top: 0; z-index: 1; background: #000; color: #fff; font: 700 11px var(--font-mono); text-transform: uppercase; letter-spacing: .06em; padding: 3px 6px; }
+.s5-irow.is-have { opacity: .55; cursor: default; }
+.s5-have { font: 600 11px var(--font-mono); text-transform: uppercase; color: var(--color-faint); }
+.is-play dialog[open] .cs-hint.cs-hint { display: block !important; }
