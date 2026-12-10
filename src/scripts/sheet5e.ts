@@ -150,6 +150,9 @@ export function initSheet5e() {
   // ------------------------------------------------------------------------------------------ drawing
   function draw() {
     const scroll = window.scrollY;
+    // An open quick-edit box survives the redraw, with its focus.
+    const qeFocus = qeEl?.contains(document.activeElement) ? (document.activeElement as HTMLInputElement) : null;
+    const qeSel = qeFocus && 'selectionStart' in qeFocus ? [qeFocus.selectionStart, qeFocus.selectionEnd] : null;
     heroEl.innerHTML = drawHero();
     form.innerHTML = [
       drawHead(), drawClasses(), drawAbilities(), drawCombat(), drawEffects(), drawAttacks(), drawSpells(), drawFeatures(), drawGear(), drawStory(),
@@ -159,6 +162,11 @@ export function initSheet5e() {
       const heads = [...t.querySelectorAll('thead th')].map((th) => th.textContent?.trim() ?? '');
       t.querySelectorAll('tbody tr').forEach((tr) => [...tr.children].forEach((td, i) => heads[i] && !td.hasAttribute('colspan') && td.setAttribute('data-l', heads[i])));
     });
+    if (qeEl) {
+      form.append(qeEl);
+      qeFocus?.focus();
+      if (qeSel && qeFocus) try { qeFocus.setSelectionRange(qeSel[0], qeSel[1]); } catch { /* not a text box */ }
+    }
     dynSig.clear();
     recalc();
     window.scrollTo(0, scroll);
@@ -205,22 +213,22 @@ export function initSheet5e() {
     return `<div class="cs-hero-top">
   <div class="cs-por">
     <div class="cs-portrait" data-portrait data-act="portrait" title="Portrait: click to add or change it">${gi('story', 'gi cs-por-ph')}</div>
-    <span class="cs-lvl" title="Character level"><small>Level</small><output data-o="level"></output></span>
+    <span class="cs-lvl" title="Character level" data-qe="level"><small>Level</small><output data-o="level"></output></span>
   </div>
   <div class="cs-hero-id">
     <div class="fileline cs-fileline"><span>Character</span><span class="hot">5e sheet</span><span class="dim">${sh.ruleset} rules</span></div>
-    <h1 class="cs-name" data-o-name></h1>
-    <p class="cs-headline" data-o-line></p>
+    <h1 class="cs-name" data-o-name data-qe="name"></h1>
+    <p class="cs-headline" data-o-line data-qe="build"></p>
     <ul class="cs-tags" data-hero-tags></ul>
   </div>
   <div class="cs-vit cs-glance">
     <div class="cs-hpc" data-hpc>
-      <div class="cs-hpc-h">${gi('hp')}<span class="lbl">Hit points</span><span class="cs-hpc-n"><b data-hp-now></b><span>/</span><span data-hp-max></span></span></div>
+      <div class="cs-hpc-h" data-qe="hp">${gi('hp')}<span class="lbl">Hit points</span><span class="cs-hpc-n"><b data-hp-now></b><span>/</span><span data-hp-max></span></span></div>
       <div class="cs-bar-hp" data-hp-bar role="meter" aria-label="Hit points" aria-valuemin="0"><i class="cs-bar-fill"></i><i class="cs-bar-temp"></i></div>
       <p class="cs-hpc-sub" data-hp-sub></p>
       <div class="cs-hpq"><input data-hq-amt inputmode="numeric" autocomplete="off" placeholder="0" aria-label="Damage or healing amount" /><button type="button" class="cs-hpq-d" data-hq="dmg">Damage</button><button type="button" class="cs-hpq-h" data-hq="heal">Heal</button></div>
     </div>
-    <div class="cs-acb" title="Armor Class">
+    <div class="cs-acb" title="Armor Class" data-qe="ac">
       <svg viewBox="0 0 100 116" aria-hidden="true"><path class="sh-back" d="${SHIELD}" transform="translate(5 5)" /><path class="sh-face" d="${SHIELD}" /></svg>
       <span class="cs-acb-n"><small>AC</small><output data-o="ac.total"></output></span>
     </div>
@@ -231,13 +239,14 @@ export function initSheet5e() {
     </dl>
     <div class="cs-minis">
       <button type="button" class="cs-mini" data-roll="init" data-roll-name="Initiative" title="Initiative: roll d20 + this">${gi('init')}<small>Initiative</small><b><output data-o="init" data-sg></output></b></button>
-      <div class="cs-mini">${gi('skills')}<small>Passive Perc.</small><b><output data-o="passive.perception"></output></b></div>
-      <div class="cs-mini is-text">${gi('speed')}<small>Speed</small><b data-o-speed2></b></div>
+      <div class="cs-mini" data-qe="passive">${gi('skills')}<small>Passive Perc.</small><b><output data-o="passive.perception"></output></b></div>
+      <div class="cs-mini is-text" data-qe="speed">${gi('speed')}<small>Speed</small><b data-o-speed2></b></div>
     </div>
   </div>
 </div>
 <div class="cs-abs" role="list" aria-label="Ability checks">${abs}</div>
-<p class="s5-key">Tap a number to roll it. <b>Big number</b> = what you add to the d20 (the modifier); the small box is the score. A temporary change (a spell, potion, mutagen) goes in an effect: <span class="s5-fxb-k">±</span>. Permanent increases come with the level-up.</p>
+<p class="s5-key s5-edit-key">Edit mode: click any number up here (a score, save, AC, HP, speed, an attack) to change it.</p>
+<p class="s5-key s5-play-key">Tap a number to roll it. <b>Big number</b> = what you add to the d20 (the modifier); the small box is the score. A temporary change (a spell, potion, mutagen) goes in an effect: <span class="s5-fxb-k">±</span>. Permanent increases come with the level-up.</p>
 <div class="cs-rolls"><div class="cs-svs s5-svs" role="list" aria-label="Saving throws">${svs}</div><div class="cs-atks s5-atks">${atks || '<p class="s5-empty">No attacks yet. <button type="button" class="cmp-btn" data-pick="weapon">+ Add a weapon</button></p>'}</div></div>`;
   };
   const SHIELD = 'M50 3 L95 14 V52 C95 82 75 102 50 113 C25 102 5 82 5 52 V14 Z';
@@ -1301,7 +1310,18 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
       changed(true);
       return status('All temporary effects ended');
     }
+    if (qeEl && !qeEl.contains(t)) qeClose();
+    if (t.closest('[data-qe-close]')) {
+      qeClose();
+      if (!t.closest('[data-tab-link]')) return;
+    }
     const roll = t.closest<HTMLElement>('[data-roll]');
+    if (root.classList.contains('is-edit') && !readonly && heroEl.contains(t) && !t.closest('[data-fx-add], [data-hq], [data-hq-amt], [data-act], .s5-fxend')) {
+      const q = t.closest<HTMLElement>('[data-qe]');
+      const key = roll?.dataset.roll ?? q?.dataset.qe;
+      if (key === 'level' || key === 'build') return setTab('build', true);
+      if (key && qeOpen(key, (roll ?? q)!)) return;
+    }
     if (roll) return rollFor(roll);
     const fa = t.closest<HTMLElement>('[data-fx-add]')?.dataset.fxAdd;
     if (fa) return quickEffect(fa);
@@ -1556,8 +1576,58 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
     }
   }
 
+  // ------------------------------------------------------------------------------------------ quick edit (Edit mode)
+  /** Edit mode: clicking a number in the hero opens its fields right there instead of rolling. */
+  const qeBody = (key: string): [string, string, string] | null => {
+    const c = 'combat';
+    let m: RegExpExecArray | null;
+    if ((m = /^(?:mods|scores)\.(str|dex|con|int|wis|cha)$/.exec(key))) {
+      const a = m[1] as Ab;
+      return [AB_NAME[a], `${lab('Base score', inp(`abilities.${a}.base`, 'num', 'class="cs-num"'))}${lab('Other bonus', inp(`abilities.${a}.bonus`, 'num', 'class="cs-num"'))}<label class="cs-check">${chk(`saves.${a}`)}<span>Proficient in ${AB_NAME[a]} saves</span></label>`, 'abilities'];
+    }
+    if ((m = /^saves\.(str|dex|con|int|wis|cha)$/.exec(key))) {
+      const a = m[1] as Ab;
+      return [`${AB_NAME[a]} save`, `<label class="cs-check">${chk(`saves.${a}`)}<span>Proficient</span></label>${lab('Set by hand', ovr(`saves.${a}`, `${AB_NAME[a]} save`))}`, 'abilities'];
+    }
+    if ((m = /^attacks\.(\d+)\./.exec(key))) {
+      const i = Number(m[1]);
+      if (!sh.attacks[i]) return null;
+      return [sh.attacks[i].name || 'Attack', `${lab('Name', inp(`attacks.${i}.name`))}${lab('Damage dice', inp(`attacks.${i}.damage`))}${lab('Damage type', inp(`attacks.${i}.type`))}${lab('Ability', sel(`attacks.${i}.ability`, [['str', 'STR'], ['dex', 'DEX'], ['finesse', 'Finesse'], ['spell', 'Spell'], ['con', 'CON'], ['int', 'INT'], ['wis', 'WIS'], ['cha', 'CHA']]))}${lab('Magic +hit/+dmg', inp(`attacks.${i}.magic`, 'num', 'class="cs-num"'))}<label class="cs-check">${chk(`attacks.${i}.prof`)}<span>Proficient</span></label>`, 'combat'];
+    }
+    if (key === 'init') return ['Initiative', `${lab('Init misc', inp(`${c}.initMisc`, 'num', 'class="cs-num"'))}${lab('Set by hand', ovr('init', 'Initiative'))}`, 'combat'];
+    if (key === 'speed') return ['Speed', `${lab('Speed (ft)', inp(`${c}.speed`, 'num', 'class="cs-num"'))}${lab('Set by hand', ovr('speed', 'Speed'))}`, 'combat'];
+    if (key === 'ac') return ['Armor Class', `${lab('AC misc', inp(`${c}.acMisc`, 'num', 'class="cs-num"'))}${lab('AC set by hand', inp(`${c}.acOverride`, 'onum', 'class="cs-num" placeholder="auto"'))}<p class="cs-hint">Armor and shields come from Gear (tick Equipped).</p>`, 'combat'];
+    if (key === 'hp') return ['Hit points', `${lab('Current HP', inp(`${c}.hp`, 'num', 'class="cs-num"'))}${lab('Temp HP', inp(`${c}.tempHp`, 'num', 'class="cs-num"'))}${lab('HP per level bonus', inp(`${c}.hpPerLevel`, 'num', 'class="cs-num"'))}${lab('Max set by hand', inp(`${c}.hpMaxOverride`, 'onum', 'class="cs-num" placeholder="auto"'))}`, 'combat'];
+    if (key === 'passive') return ['Passive Perception', lab('Set by hand', ovr('passive.perception', 'Passive Perception')), 'abilities'];
+    if (key === 'name') return ['Name', lab('Character name', inp('header.name')), 'build'];
+    return null;
+  };
+  let qeEl: HTMLElement | null = null;
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && qeEl) qeClose(); });
+  const qeClose = () => { qeEl?.remove(); qeEl = null; };
+  const qeOpen = (key: string, at: HTMLElement) => {
+    const b = qeBody(key);
+    if (!b) return false;
+    qeClose();
+    const [title, body, tab] = b;
+    qeEl = document.createElement('div');
+    qeEl.className = 's5-qe';
+    qeEl.setAttribute('role', 'dialog');
+    qeEl.setAttribute('aria-label', `Edit ${title}`);
+    qeEl.innerHTML = `<div class="s5-qe-h"><b>${esc(title)}</b><button type="button" data-qe-close aria-label="Close">×</button></div><div class="cs-row">${body}</div><p class="s5-qe-f"><button type="button" class="cmp-btn" data-qe-close>Done</button> <a href="#" data-tab-link="${tab}" data-qe-close>All of it on the ${tab === 'abilities' ? 'Abilities' : tab === 'build' ? 'Build' : 'Combat'} tab</a></p>`;
+    form.append(qeEl);
+    const r = at.getBoundingClientRect(), fr = form.getBoundingClientRect();
+    const w = Math.min(340, window.innerWidth - 16);
+    qeEl.style.width = `${w}px`;
+    qeEl.style.left = `${Math.max(8 - fr.left, Math.min(r.left - fr.left, window.innerWidth - 8 - w - fr.left))}px`;
+    qeEl.style.top = `${r.bottom - fr.top + 6}px`;
+    qeEl.querySelector<HTMLElement>('input:not([type=checkbox]), select')?.focus();
+    return true;
+  };
+
   // ------------------------------------------------------------------------------------------ mode, tabs
   function setMode(m: 'play' | 'edit', user = false) {
+    qeClose();
     root.classList.toggle('is-play', m === 'play');
     root.classList.toggle('is-edit', m === 'edit');
     root.querySelectorAll<HTMLElement>('[data-mode]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === m)));

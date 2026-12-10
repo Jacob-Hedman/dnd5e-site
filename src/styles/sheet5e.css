@@ -410,3 +410,14 @@ output.is-typed { text-decoration: underline wavy #b07d00; text-underline-offset
 .s5-ptabs { display: flex; gap: 0; margin-bottom: 8px; border-bottom: 2px solid #000; }
 .s5-ptabs button { border: 2px solid #000; border-bottom: 0; background: #fff; padding: 5px 14px; font: 700 12px var(--font-mono); text-transform: uppercase; cursor: pointer; margin-right: -2px; }
 .s5-ptabs button[aria-selected=true] { background: #000; color: #fff; }
+
+/* Edit mode: numbers in the hero open a small editor instead of rolling. */
+.s5-sheet { position: relative; }
+.s5-qe { position: absolute; z-index: 40; background: #fff; color: #000; border: 2px solid #000; box-shadow: 4px 4px 0 var(--color-accent, #e3262f); padding: 10px 12px; }
+.s5-qe .cs-row { flex-wrap: wrap; gap: 8px 12px; }
+.s5-qe-h { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+.s5-qe-h button { border: 0; background: none; font-size: 20px; line-height: 1; cursor: pointer; }
+.s5-qe-f { margin: 8px 0 0; display: flex; gap: 12px; align-items: center; font-size: 13px; }
+.is-edit .cs-hero :is([data-roll], [data-qe]) { cursor: text; }
+.is-edit .cs-hero :is([data-roll], [data-qe]):hover { outline: 2px dashed var(--color-accent, #e3262f); outline-offset: 2px; }
+.is-play .s5-edit-key, .is-edit .s5-play-key { display: none; }
