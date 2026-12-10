@@ -421,3 +421,17 @@ output.is-typed { text-decoration: underline wavy #b07d00; text-underline-offset
 .is-edit .cs-hero :is([data-roll], [data-qe]) { cursor: text; }
 .is-edit .cs-hero :is([data-roll], [data-qe]):hover { outline: 2px dashed var(--color-accent, #e3262f); outline-offset: 2px; }
 .is-play .s5-edit-key, .is-edit .s5-play-key { display: none; }
+
+/* Entry tooltips (pickers and Codex links on the sheet). */
+.s5-tip { position: fixed; z-index: 1000; max-width: min(360px, calc(100vw - 16px)); background: #fff; color: #000; border: 2px solid #000; box-shadow: 4px 4px 0 var(--color-accent, #e3262f); padding: 8px 10px; font-size: 13px; line-height: 1.4; pointer-events: none; }
+.s5-tip[hidden] { display: none; }
+.s5-tip p { margin: 0; }
+.s5-tip-h { display: flex; flex-direction: column; margin-bottom: 4px !important; }
+.s5-tip-h small { font-family: var(--font-mono, monospace); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: #555; }
+.s5-tip-f { display: grid; grid-template-columns: auto 1fr; gap: 1px 8px; margin: 4px 0; }
+.s5-tip-f div { display: contents; }
+.s5-tip-f dt { font-weight: 700; } .s5-tip-f dd { margin: 0; }
+.s5-tip-t { border-top: 1px solid var(--color-soft, #ddd); padding-top: 4px !important; }
+.s5-tipb { width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid currentColor; background: none; font: italic 700 12px/1 Georgia, serif; cursor: help; padding: 0; margin-right: 6px; flex: none; }
+.s5-iacts { display: flex; align-items: center; }
+.s5-prow { display: flex; align-items: center; } .s5-prow > button:not(.s5-tipb) { flex: 1; min-width: 0; } .s5-prow > .s5-tipb { margin-left: 4px; }
