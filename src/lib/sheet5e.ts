@@ -1114,17 +1114,25 @@ export function magicItemFromCodex(x: { slug: string; name: string; type?: strin
 
 /** Class options that are picked and kept (not spells): how many each class lets you know now, and how many the sheet has. */
 export interface OptionLimit { type: string; cls: string; label: string; max: number; have: number }
-export function optionLimits(sh: Sheet, options: { slug: string; type: string }[]): OptionLimit[] {
+export function optionLimits(sh: Sheet, options: { slug: string; type: string; cls?: string }[]): OptionLimit[] {
   const at = (L: number, table: [number, number][]) => table.reduce((n, [lv, v]) => (L >= lv ? v : n), 0);
-  const typeOf = new Map(options.map((o) => [o.slug, o.type]));
-  const have = (type: string) => sh.talents.filter((t) => t.slug && typeOf.get(t.slug) === type).length;
+  const bySlug = new Map(options.map((o) => [o.slug, o]));
+  // Counted per class: a fighter/paladin's fighting styles are two separate choices.
+  const have = (type: string, cls: string) => sh.talents.filter((t) => {
+    const o = t.slug ? bySlug.get(t.slug) : undefined;
+    return o && o.type === type && (!o.cls || o.cls.toLowerCase() === cls.toLowerCase());
+  }).length;
   const out: OptionLimit[] = [];
-  const push = (type: string, cls: string, label: string, max: number) => max > 0 && out.push({ type, cls, label, max, have: have(type) });
+  const push = (type: string, cls: string, label: string, max: number) => max > 0 && out.push({ type, cls, label, max, have: have(type, cls) });
   for (const c of sh.classes) {
     if (c.levels <= 0 || c.slug.endsWith('-2024')) continue;
     const L = c.levels, b = baseSlug(c);
     if (b === 'warlock') push('Eldritch Invocation', c.name, 'eldritch invocations', at(L, [[2, 2], [5, 3], [7, 4], [9, 5], [12, 6], [15, 7], [18, 8]]));
     if (b === 'fighter' && /battle ?master/i.test(c.subclass)) push('Battle Master Maneuver', c.name, 'maneuvers', at(L, [[3, 3], [7, 5], [10, 7], [15, 9]]));
+    if (b === 'fighter') push('Fighting Style', c.name, 'fighting styles', at(L, [[1, 1], ...(/champion/i.test(c.subclass) ? [[10, 2] as [number, number]] : [])]));
+    if (b === 'paladin' || b === 'ranger') push('Fighting Style', c.name, 'fighting styles', at(L, [[2, 1]]));
+    if (b === 'sorcerer') push('Metamagic', c.name, 'metamagic options', at(L, [[3, 2], [10, 3], [17, 4]]));
+    if (b === 'fighter' && /rune ?knight/i.test(c.subclass)) push('Rune', c.name, 'runes', at(L, [[3, 2], [7, 3], [10, 4], [15, 5]]));
     if (b === 'artificer') push('Artificer Infusion', c.name, 'infusions', at(L, [[2, 4], [6, 6], [10, 8], [14, 10], [18, 12]]));
     if (b === 'monk' && /four elements/i.test(c.subclass)) push('Elemental Discipline', c.name, 'elemental disciplines', at(L, [[3, 1], [6, 2], [11, 3], [17, 4]]));
     if (b === 'blood-hunter') {
