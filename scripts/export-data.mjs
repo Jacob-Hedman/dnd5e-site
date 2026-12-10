@@ -265,8 +265,8 @@ for (const r of all('SELECT * FROM subclass ORDER BY name, ruleset')) {
   put('subclass', { ...base(r), cls, flavor: r.flavor, features }, { sub: cls?.name ?? r.class_slug, class: cls?.name ?? r.class_slug });
 }
 
-// class options (invocations, maneuvers, infusions, disciplines)
-const OPTION_LABEL = { invocation: 'Eldritch Invocation', maneuver: 'Battle Master Maneuver', infusion: 'Artificer Infusion', 'elemental-discipline': 'Elemental Discipline' };
+// class options (invocations, maneuvers, infusions, disciplines, fighting styles, metamagic, runes…)
+const OPTION_LABEL = { invocation: 'Eldritch Invocation', maneuver: 'Battle Master Maneuver', infusion: 'Artificer Infusion', 'elemental-discipline': 'Elemental Discipline', 'fighting-style': 'Fighting Style', metamagic: 'Metamagic', rune: 'Rune' };
 for (const r of all('SELECT * FROM class_option ORDER BY name, ruleset')) {
   const cls = ref('class', r.class_slug, r.ruleset);
   const type = OPTION_LABEL[r.kind] ?? r.kind;

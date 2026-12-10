@@ -1922,14 +1922,18 @@ ${total < 20 ? '<button type="button" class="cmp-btn" data-padd>+ Add another cl
       if (x.type === 'Battle Master Maneuver') return /battle ?master/i.test(c.subclass);
       if (x.type === 'Elemental Discipline') return /four elements/i.test(c.subclass);
       if (x.type === 'mutagen') return /mutant/i.test(c.subclass);
+      if (x.type === 'Rune') return /rune ?knight/i.test(c.subclass);
       return true;
     };
-    const lvlNeed = (x: any) => Number(/(\d+)(?:st|nd|rd|th)[ -]level/i.exec(String(x.prerequisite ?? ''))?.[1] ?? 0);
+    // Level the option's class needs: the prerequisite, else when the feature arrives.
+    const FIRST: Record<string, number> = { 'Fighting Style': 1, Metamagic: 3, Rune: 3 };
+    const lvlNeed = (x: any) => Math.max(Number(/(\d+)(?:st|nd|rd|th)[ -]level/i.exec(String(x.prerequisite ?? ''))?.[1] ?? 0),
+      x.type === 'Fighting Style' && /paladin|ranger/i.test(x.cls) ? 2 : FIRST[x.type] ?? 0);
     const kindName = (t: string) => String(t ?? '').replace(/[-_]/g, ' ').replace(/^./, (c) => c.toUpperCase());
     const wrap = document.createElement('div');
     wrap.className = 's5-ipick';
-    wrap.innerHTML = `<div class="s5-ptabs" role="tablist"><button type="button" role="tab" data-mode-tab="spells" aria-selected="${mode === 'spells'}">Spells</button><button type="button" role="tab" data-mode-tab="other" aria-selected="${mode === 'other'}" title="Class options that aren’t spells: invocations, maneuvers, infusions, disciplines, blood curses, mutagens…">Other</button></div>
-<p class="cs-hint" data-for="other">Class options you pick and keep: eldritch invocations, Battle Master maneuvers, artificer infusions, elemental disciplines, blood curses, crimson rites and mutagens. They go under Talents.${oLine ? ` Still to pick: ${oLine}.` : ''}</p>
+    wrap.innerHTML = `<div class="s5-ptabs" role="tablist"><button type="button" role="tab" data-mode-tab="spells" aria-selected="${mode === 'spells'}">Spells</button><button type="button" role="tab" data-mode-tab="other" aria-selected="${mode === 'other'}" title="Class options that aren’t spells: fighting styles, metamagic, invocations, maneuvers, runes, infusions, disciplines, blood curses, mutagens…">Other</button></div>
+<p class="cs-hint" data-for="other">Class options you pick and keep: fighting styles, metamagic, eldritch invocations, Battle Master maneuvers, Rune Knight runes, artificer infusions, elemental disciplines, blood curses, crimson rites and mutagens. They go under Talents.${oLine ? ` Still to pick: ${oLine}.` : ''}</p>
 <label class="cs-check" data-for="other"><input type="checkbox" data-qual checked /><span>Only what my classes, subclasses and levels allow</span></label>
 <div data-for="spells">${limLine ? `<p class="cs-hint">Still to pick: ${limLine}.</p>` : ''}</div>
 <div class="s5-cats" role="group" aria-label="Spell level" data-lvls data-for="spells">${lvls.map((l) => `<button type="button" class="s5-cat${on.has(l) ? ' is-on' : ''}" data-lv="${l}" aria-pressed="${on.has(l)}"${casters.length && !canCast(l) ? ' title="Above your spell slots"' : ''}>${l ? ord(l) : 'Cantrips'}</button>`).join('')}</div>
@@ -1964,12 +1968,13 @@ ${total < 20 ? '<button type="button" class="cmp-btn" data-padd>+ Add another cl
       const list = opts
         .filter((x) => !qual.checked || (subOk(x) && lvlNeed(x) <= lvlOf(x.cls)))
         .filter((x) => words.every((w) => x.name.toLowerCase().includes(w)))
-        .sort((a, b) => String(a.type).localeCompare(String(b.type)) || a.name.localeCompare(b.name));
+        .sort((a, b) => String(a.type).localeCompare(String(b.type)) || String(a.cls).localeCompare(String(b.cls)) || a.name.localeCompare(b.name));
       let ty = '';
       res.innerHTML = list.length
         ? list.map((x) => {
-            const h = x.type !== ty ? `<li class="s5-lvh">${esc(kindName(x.type))} · ${esc(x.cls)}</li>` : '';
-            ty = x.type;
+            const g = `${x.type}|${x.cls}`;
+            const h = g !== ty ? `<li class="s5-lvh">${esc(kindName(x.type))} · ${esc(x.cls)}</li>` : '';
+            ty = g;
             return h + optRow(x);
           }).join('')
         : `<li class="s5-empty">${qual.checked ? 'Your classes have no options like these at this level. Untick “Only what my classes… allow” to see them all.' : 'Nothing found.'}</li>`;
