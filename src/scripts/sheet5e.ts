@@ -30,7 +30,9 @@ const rules = () => (rulesP ??= fetch('/data/sheet-rules.json', { credentials: '
 
 const INIT = new WeakSet<HTMLElement>();
 const ROUTE: Record<string, string> = { class: 'classes', subclass: 'subclasses', species: 'species', background: 'backgrounds', feat: 'feats', spell: 'spells', equipment: 'equipment', magic: 'magic-items', option: 'class-options' };
-const link = (kind: string, slug: string, text: string) => (slug ? `<a href="/${ROUTE[kind]}/${esc(slug)}/" target="_blank" rel="noopener">${esc(text)}</a>` : esc(text));
+const link = (kind: string, slug: string, text: string) => (slug ? `<a href="/${ROUTE[kind]}/${esc(slug)}/" target="_blank" rel="noopener" data-tip="${kind}:${esc(slug)}">${esc(text)}</a>` : esc(text));
+/** A small ⓘ that shows an entry's tooltip on tap (touch screens have no hover). */
+const tipb = (key: string, name: string) => `<button type="button" class="s5-tipb" data-tipb="${esc(key)}" aria-label="About ${esc(name)}" title="About ${esc(name)}">i</button>`;
 const base = (slug: string) => slug.replace(/-2024$/, '');
 const ord = (l: number) => (l === 0 ? 'Cantrip' : `${l}${l === 1 ? 'st' : l === 2 ? 'nd' : l === 3 ? 'rd' : 'th'}`);
 
@@ -1048,6 +1050,127 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
   });
   window.addEventListener('scroll', () => ccAt && ccHide(), { passive: true });
 
+  // ------------------------------------------------------------------------------------------ entry tooltips
+  // Hover (mouse) or the ⓘ button (touch) on a Codex entry, in a picker or on the sheet: a short card with
+  // the facts that matter for choosing it. Spell and magic item text loads once, on the first tooltip.
+  let tipData: { s: Record<string, any[]>; m: Record<string, string>; e: Record<string, string> } | null = null;
+  let tipLoad: Promise<void> | null = null;
+  const tipEl = document.createElement('div');
+  tipEl.className = 's5-tip';
+  tipEl.setAttribute('role', 'tooltip');
+  tipEl.id = 's5-tip';
+  tipEl.hidden = true;
+  let tipAt: HTMLElement | null = null, tipTimer = 0;
+  const cut = (t: string, n = 300) => (t.length > n ? `${t.slice(0, n).replace(/\s+\S*$/, '')}…` : t);
+  const tipHtml = (key: string): string => {
+    const [kind, slug] = [key.slice(0, key.indexOf(':')), key.slice(key.indexOf(':') + 1)];
+    const R = rulesCache as any;
+    const head = (name: string, sub: string) => `<p class="s5-tip-h"><b>${esc(name)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</p>`;
+    const facts = (xs: [string, unknown][]) => {
+      const f = xs.filter(([, v]) => v != null && v !== '' && v !== false);
+      return f.length ? `<dl class="s5-tip-f">${f.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(String(v))}</dd></div>`).join('')}</dl>` : '';
+    };
+    const body = (t: string) => (t ? `<p class="s5-tip-t">${esc(cut(t))}</p>` : '');
+    if (kind === 'spell') {
+      const x = R?.spells?.find((y: any) => y.slug === slug);
+      const d = tipData?.s[slug];
+      if (!x && !d) return '';
+      return head(x?.name ?? slug, d?.[0] || (x ? `${x.level ? `${ord(x.level)}-level` : 'Cantrip'} ${x.school}` : '')) +
+        facts([['Casting', d?.[1]], ['Range', d?.[2]], ['Duration', d ? `${d[4] ? 'Concentration, ' : ''}${d[3]}` : ''], ['Components', d?.[5]], ['Classes', x?.classes?.map((c: string) => base(c).replace(/-/g, ' ')).join(', ')]]) +
+        body(d?.[6] ?? '');
+    }
+    if (kind === 'option') {
+      const x = R?.options?.find((y: any) => y.slug === slug);
+      if (x) return head(x.name, [String(x.type).replace(/[-_]/g, ' '), x.cls].filter(Boolean).join(' · ')) + facts([['Needs', x.prerequisite && String(x.prerequisite).replace(/\*/g, '')], ['Source', x.source]]) + body(x.t ?? '');
+      const f = R?.feats?.find((y: any) => y.slug === slug);
+      if (f) return head(f.name, ['Feat', f.category].filter(Boolean).join(' · ')) + facts([['Needs', f.prerequisite], ['Source', f.source]]) + body(f.t ?? '');
+      return '';
+    }
+    if (kind === 'equipment') {
+      const x = R?.equipment?.find((y: any) => y.slug === slug);
+      if (!x) return '';
+      return head(x.name, [x.subcategory || x.category].filter(Boolean).join(' · ')) +
+        facts([['Damage', x.damage], ['AC', x.armor_class], ['Properties', x.properties], ['Cost', x.cost], ['Weight', x.weight ? `${x.weight} lb` : '']]) + body(tipData?.e[slug] ?? '');
+    }
+    if (kind === 'magic') {
+      const x = R?.magic?.find((y: any) => y.slug === slug);
+      if (!x) return '';
+      return head(x.name, [x.type, x.rarity].filter(Boolean).join(' · ')) + facts([['Attunement', x.attunement ? (x.attunement === 'requires attunement' ? 'Yes' : x.attunement) : '']]) + body(tipData?.m[slug] ?? '');
+    }
+    if (kind === 'class') {
+      const x = R?.classes?.find((y: any) => y.slug === slug);
+      if (!x) return '';
+      return head(x.name, `${x.rs} class`) + facts([['Hit die', x.hit_die ? `d${x.hit_die}` : ''], ['Saves', (x.saves ?? []).join(', ').toUpperCase()], ['Spellcasting', x.spellcasting && x.spellcasting !== 'none' ? `${x.spellcasting}${x.casting_ability ? ` (${x.casting_ability})` : ''}` : 'None'], ['Subclass at', x.subclass_level ? `level ${x.subclass_level}` : '']]);
+    }
+    if (kind === 'species') {
+      const x = R?.species?.find((y: any) => y.slug === slug);
+      if (!x) return '';
+      return head(x.name, x.source) + facts([['Speed', x.speed ? `${x.speed} ft` : ''], ['Size', x.size], ['Darkvision', x.darkvision ? `${x.darkvision} ft` : ''], ['Traits', (x.traits ?? []).map((t: any) => t.n).join(', ')]]);
+    }
+    if (kind === 'background') {
+      const x = R?.backgrounds?.find((y: any) => y.slug === slug);
+      if (!x) return '';
+      return head(x.name, x.source) + facts([['Skills', x.skills], ['Tools', x.tools], ['Languages', x.languages], ['Feat', x.feat]]);
+    }
+    return '';
+  };
+  const tipPlace = (el: HTMLElement) => {
+    const r = el.getBoundingClientRect();
+    const w = tipEl.offsetWidth, h = tipEl.offsetHeight;
+    tipEl.style.left = `${Math.max(8, Math.min(window.innerWidth - w - 8, r.left))}px`;
+    tipEl.style.top = `${r.bottom + 6 + h > window.innerHeight && r.top - h - 6 > 0 ? r.top - h - 6 : r.bottom + 6}px`;
+  };
+  const tipShow = async (el: HTMLElement, key: string) => {
+    tipAt = el;
+    if (!tipData && /^(spell|magic|equipment):/.test(key)) {
+      tipLoad ??= fetch('/data/sheet-tips.json').then((r) => r.json()).then((j) => { tipData = j; }).catch(() => { tipData = { s: {}, m: {}, e: {} }; });
+      await tipLoad;
+      if (tipAt !== el) return;
+    }
+    const html = tipHtml(key);
+    if (!html) return tipHide();
+    // Inside an open dialog the card must live in the dialog (the top layer), else on the page.
+    (el.closest('dialog') ?? document.body).append(tipEl);
+    tipEl.innerHTML = html;
+    tipEl.hidden = false;
+    el.setAttribute('aria-describedby', tipEl.id);
+    tipPlace(el);
+  };
+  const tipHide = () => {
+    clearTimeout(tipTimer);
+    tipAt?.removeAttribute('aria-describedby');
+    tipAt = null;
+    tipEl.hidden = true;
+  };
+  document.addEventListener('pointerover', (e) => {
+    if (e.pointerType !== 'mouse') return;
+    const el = (e.target as HTMLElement).closest?.<HTMLElement>('[data-tip]');
+    if (!el || !root.contains(el) && !el.closest('dialog')) return;
+    if (el === tipAt) return;
+    clearTimeout(tipTimer);
+    tipTimer = window.setTimeout(() => tipShow(el, el.dataset.tip!), 300);
+  });
+  document.addEventListener('pointerout', (e) => {
+    const el = (e.target as HTMLElement).closest?.<HTMLElement>('[data-tip]');
+    if (!el) return;
+    if (el.contains(e.relatedTarget as Node)) return;
+    clearTimeout(tipTimer);
+    if (tipAt === el) tipHide();
+  });
+  document.addEventListener('click', (e) => {
+    const b = (e.target as HTMLElement).closest?.<HTMLElement>('[data-tipb]');
+    if (b) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (tipAt === b && !tipEl.hidden) return tipHide();
+      clearTimeout(tipTimer);
+      return void tipShow(b, b.dataset.tipb!);
+    }
+    if (!tipEl.hidden && !tipEl.contains(e.target as Node)) tipHide();
+  }, true);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !tipEl.hidden) tipHide(); });
+  document.addEventListener('scroll', () => !tipEl.hidden && tipHide(), { passive: true, capture: true });
+
   // ------------------------------------------------------------------------------------------ drag to move
   // As on the 3.5 sheet: the ⠿ handle moves a row anywhere in its list; a heading takes the rows under it
   // along. A red line shows where it lands. Pointer events, so it works by touch too. One change = one Undo.
@@ -1869,8 +1992,9 @@ ${total < 20 ? '<button type="button" class="cmp-btn" data-padd>+ Add another cl
     const row = (x: any) => {
       const k = keyOf(x);
       const n = count(k);
-      return `<li class="s5-irow${n ? ' is-added' : ''}" data-key="${esc(k)}"><span class="s5-iname">${esc(x.name)}${x.rs !== sh.ruleset ? ` <small>(${esc(x.rs)})</small>` : ''}</span><small class="s5-idet">${esc(detail(x))}</small>
-<span class="s5-iacts">${n ? `<button type="button" class="s5-ib" data-rm="${esc(k)}" aria-label="Remove one ${esc(x.name)}">−</button><b class="s5-in" aria-label="${n} added">${n}</b>` : ''}<button type="button" class="s5-ib is-add" data-add-item="${esc(k)}" aria-label="Select ${esc(x.name)}">+ Select</button></span></li>`;
+      const tk = `${x.rarity !== undefined ? 'magic' : 'equipment'}:${x.slug}`;
+      return `<li class="s5-irow${n ? ' is-added' : ''}" data-key="${esc(k)}" data-tip="${esc(tk)}"><span class="s5-iname">${esc(x.name)}${x.rs !== sh.ruleset ? ` <small>(${esc(x.rs)})</small>` : ''}</span><small class="s5-idet">${esc(detail(x))}</small>
+<span class="s5-iacts">${tipb(tk, x.name)}${n ? `<button type="button" class="s5-ib" data-rm="${esc(k)}" aria-label="Remove one ${esc(x.name)}">−</button><b class="s5-in" aria-label="${n} added">${n}</b>` : ''}<button type="button" class="s5-ib is-add" data-add-item="${esc(k)}" aria-label="Select ${esc(x.name)}">+ Select</button></span></li>`;
     };
     const showAdded = () => {
       const groups = new Map<string, { name: string; n: number }>();
@@ -2026,14 +2150,14 @@ ${total < 20 ? '<button type="button" class="cmp-btn" data-padd>+ Add another cl
     const row = (x: any) => {
       const onSheet = have.has(x.slug) || have.has(x.name.toLowerCase());
       const sel = picked.has(x.slug);
-      return `<li class="s5-irow${sel ? ' is-added' : ''}${onSheet ? ' is-have' : ''}" data-key="${esc(x.slug)}"><span class="s5-iname">${esc(x.name)}${x.rs !== sh.ruleset ? ` <small>(${esc(x.rs)})</small>` : ''}</span><small class="s5-idet">${esc([x.level ? `${ord(x.level)} level` : 'Cantrip', x.school, x.classes?.join(', '), casters.length && x.level > top ? 'above your spell slots' : ''].filter(Boolean).join(' · '))}</small>
-<span class="s5-iacts">${onSheet ? '<small class="s5-have">On the sheet</small>' : `<button type="button" class="s5-ib is-add" data-tog="${esc(x.slug)}" aria-pressed="${sel}">${sel ? '✓ Selected' : '+ Select'}</button>`}</span></li>`;
+      return `<li class="s5-irow${sel ? ' is-added' : ''}${onSheet ? ' is-have' : ''}" data-key="${esc(x.slug)}" data-tip="spell:${esc(x.slug)}"><span class="s5-iname">${esc(x.name)}${x.rs !== sh.ruleset ? ` <small>(${esc(x.rs)})</small>` : ''}</span><small class="s5-idet">${esc([x.level ? `${ord(x.level)} level` : 'Cantrip', x.school, x.classes?.join(', '), casters.length && x.level > top ? 'above your spell slots' : ''].filter(Boolean).join(' · '))}</small>
+<span class="s5-iacts">${tipb(`${x.type !== undefined ? 'option' : 'spell'}:${x.slug}`, x.name)}${onSheet ? '<small class="s5-have">On the sheet</small>' : `<button type="button" class="s5-ib is-add" data-tog="${esc(x.slug)}" aria-pressed="${sel}">${sel ? '✓ Selected' : '+ Select'}</button>`}</span></li>`;
     };
     const optRow = (x: any) => {
       const onSheet = sh.talents.some((t) => t.slug === x.slug);
       const sel = picked.has(x.slug);
-      return `<li class="s5-irow${sel ? ' is-added' : ''}${onSheet ? ' is-have' : ''}" data-key="${esc(x.slug)}"><span class="s5-iname">${esc(x.name)}</span><small class="s5-idet">${esc([x.cls, x.prerequisite && `needs ${String(x.prerequisite).replace(/\*/g, '')}`].filter(Boolean).join(' · '))}</small>
-<span class="s5-iacts">${onSheet ? '<small class="s5-have">On the sheet</small>' : `<button type="button" class="s5-ib is-add" data-tog="${esc(x.slug)}" aria-pressed="${sel}">${sel ? '✓ Selected' : '+ Select'}</button>`}</span></li>`;
+      return `<li class="s5-irow${sel ? ' is-added' : ''}${onSheet ? ' is-have' : ''}" data-key="${esc(x.slug)}" data-tip="option:${esc(x.slug)}"><span class="s5-iname">${esc(x.name)}</span><small class="s5-idet">${esc([x.cls, x.prerequisite && `needs ${String(x.prerequisite).replace(/\*/g, '')}`].filter(Boolean).join(' · '))}</small>
+<span class="s5-iacts">${tipb(`${x.type !== undefined ? 'option' : 'spell'}:${x.slug}`, x.name)}${onSheet ? '<small class="s5-have">On the sheet</small>' : `<button type="button" class="s5-ib is-add" data-tog="${esc(x.slug)}" aria-pressed="${sel}">${sel ? '✓ Selected' : '+ Select'}</button>`}</span></li>`;
     };
     const showOther = () => {
       const words = q.value.toLowerCase().split(/\s+/).filter(Boolean);
@@ -2162,6 +2286,7 @@ ${total < 20 ? '<button type="button" class="cmp-btn" data-padd>+ Add another cl
     if (kind === 'option') (items = R.options ?? []), (title = 'Add a talent'), (sub = (x) => [x.type, x.cls, x.prerequisite, x.source].filter(Boolean).join(' · '));
     if (kind === 'magic') (items = R.magic), (title = 'Add a magic item'), (sub = (x) => [x.type, x.rarity, x.attunement && 'attunement'].filter(Boolean).join(' · '));
 
+    const tipKind = kind === 'weapon' ? 'equipment' : kind === 'feat' ? 'option' : kind;
     const wrap = document.createElement('div');
     wrap.innerHTML = `${o.hint ? `<p class="cs-hint">${o.hint}</p>` : ''}${o.level ? '<label class="cs-hf s5-dlgf"><input name="lv" inputmode="numeric" value="1" /><span>Starting level in this class</span></label>' : ''}<div class="cs-cx"><input type="search" placeholder="Search" aria-label="Search" data-q /><label class="cs-check s5-both"><input type="checkbox" data-both /><span>Both rule sets</span></label></div><ul class="cs-cx-list" data-res></ul>`;
     const q = wrap.querySelector<HTMLInputElement>('[data-q]')!;
@@ -2178,7 +2303,7 @@ ${total < 20 ? '<button type="button" class="cmp-btn" data-padd>+ Add another cl
         .sort((a, b) => rank(a) - rank(b))
         .slice(0, 150);
       res.innerHTML = hits.length
-        ? hits.map((x) => `<li><button type="button" data-slug="${esc(x.slug)}"><span>${esc(x.name)}${x.rs !== sh.ruleset ? ` <small>(${esc(x.rs)})</small>` : ''}</span><small>${esc(sub(x))}</small></button></li>`).join('')
+        ? hits.map((x) => `<li class="s5-prow" data-tip="${tipKind}:${esc(x.slug)}">${tipb(`${tipKind}:${x.slug}`, x.name)}<button type="button" data-slug="${esc(x.slug)}"><span>${esc(x.name)}${x.rs !== sh.ruleset ? ` <small>(${esc(x.rs)})</small>` : ''}</span><small>${esc(sub(x))}</small></button></li>`).join('')
         : '<li class="s5-empty">Nothing found.</li>';
     };
     q.addEventListener('input', show);
