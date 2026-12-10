@@ -71,6 +71,8 @@ export function initSheet5e() {
   let timer = 0;
   const dynSig = new Map<string, string>();
   // The setup prompt sits above the hero, so a new player sees it first.
+  // One box only, even if the sheet script starts twice on this page.
+  root.querySelectorAll('.s5-next').forEach((x) => x.remove());
   const nextEl = document.createElement('div');
   nextEl.className = 's5-next';
   heroEl.before(nextEl);
@@ -639,7 +641,7 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
         if (Number.isFinite(at) && at < 99 && c.levels >= at) left.push({ tab: 'build', sec: 'Classes', text: `${c.name}: choose a subclass (from level ${at}).`, fix: btn('Choose subclass', go('build', `classes.${i}.subclass`)) });
       });
       for (const l of optionLimits(sh, R.options ?? [])) {
-        if (l.have < l.max) left.push({ tab: 'spells', sec: 'Spells/Talents', text: `${l.cls}: ${l.max - l.have} ${l.label} left to pick.`, fix: btn('Pick them', 'data-pick="option"') });
+        if (l.have < l.max) left.push({ tab: 'spells', sec: 'Spells/Talents', text: `${l.cls}: ${l.max - l.have} ${l.max - l.have === 1 ? l.label.replace(/s$/, '') : l.label} left to pick.`, fix: btn('Pick them', 'data-pick="option"') });
         if (l.have > l.max) left.push({ tab: 'spells', sec: 'Spells/Talents', warn: true, text: `${l.cls}: ${l.have} ${l.label}, but you can know ${l.max}. Remove ${l.have - l.max}.`, fix: btn('Go to talents', go('spells'), false) });
       }
       for (const l of spellLimits(sh, R.classes)) {
@@ -1984,7 +1986,7 @@ ${total < 20 ? '<button type="button" class="cmp-btn" data-padd>+ Add another cl
     // "Other": class options you pick and keep (invocations, maneuvers, infusions, disciplines, blood curses, mutagens…).
     const opts: any[] = R.options ?? [];
     const olims = optionLimits(sh, opts);
-    const oLine = olims.map((l) => `<b>${esc(l.cls)}</b>: ${Math.max(0, l.max - l.have)} ${esc(l.label)} left`).join(' · ');
+    const oLine = olims.map((l) => `<b>${esc(l.cls)}</b>: ${Math.max(0, l.max - l.have)} ${esc(l.max - l.have === 1 ? l.label.replace(/s$/, '') : l.label)} left`).join(' · ');
     const lvlOf = (name: string) => sh.classes.filter((c) => c.name.toLowerCase() === name.toLowerCase() || base(c.slug) === name.toLowerCase().replace(/\s+/g, '-')).reduce((t, c) => t + c.levels, 0);
     const subOk = (x: any) => {
       const c = sh.classes.find((cc) => cc.name.toLowerCase() === String(x.cls).toLowerCase() || base(cc.slug) === String(x.cls).toLowerCase().replace(/\s+/g, '-'));
