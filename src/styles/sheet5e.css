@@ -386,3 +386,16 @@ output.is-typed { text-decoration: underline wavy #b07d00; text-underline-offset
 .s5-adv { margin: 8px 0; }
 .s5-adv > summary { cursor: pointer; font: 600 12px var(--font-mono); text-transform: uppercase; }
 .s5-spells .s5-sn { width: 55%; } .is-play .s5-spells .s5-sn { width: auto; }
+/* What is left to build. */
+.s5-next { display: block; }
+.s5-next-h { display: flex; align-items: baseline; gap: 10px; margin-bottom: 6px; font: 800 15px var(--font-sans); text-transform: uppercase; }
+.s5-next-h small { font: 500 12px var(--font-mono); text-transform: none; color: var(--color-faint); }
+.s5-next-h .s5-linkbtn { margin-left: auto; }
+.s5-left { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; counter-reset: left; }
+.s5-left li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 4px 0; border-top: 1px solid var(--color-soft); }
+.s5-left li > span { flex: 1 1 260px; font: 400 15px/1.35 var(--font-sans); }
+.s5-left li:not(.is-warn) > span::before { counter-increment: left; content: counter(left) '. '; font-weight: 800; }
+.s5-left li.is-warn > span { color: #8a1c00; }
+.s5-left .cmp-btn { flex: none; }
+.s5-tbadge { display: inline-grid; place-items: center; min-width: 18px; height: 18px; margin-left: 6px; padding: 0 4px; border-radius: 9px; background: var(--color-red); color: #fff; font: 800 11px var(--font-mono); }
+.s5-sbadge { margin-left: 10px; vertical-align: middle; padding: 2px 8px; background: var(--color-red); color: #fff; font: 700 12px var(--font-mono); text-transform: uppercase; }

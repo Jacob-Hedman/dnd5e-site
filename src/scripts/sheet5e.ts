@@ -136,7 +136,7 @@ export function initSheet5e() {
   const sec = (n: string, title: string, body: string, tools = '') => {
     const h = HELP[title];
     const open = h && !helpSeen(title);
-    return `<section class="s5-sec" data-tab="${TAB_OF[title] ?? 'all'}"><h2 class="cs-sh"><span class="sn">${n}</span>${esc(title)}${h ? `<button type="button" class="s5-help" data-help="${esc(title)}" aria-expanded="${!!open}" title="How this section works" aria-label="How ${esc(title)} works">?</button>` : ''}${tools}</h2>${
+    return `<section class="s5-sec" data-tab="${TAB_OF[title] ?? 'all'}" data-sec="${esc(title)}"><h2 class="cs-sh"><span class="sn">${n}</span>${esc(title)}${h ? `<button type="button" class="s5-help" data-help="${esc(title)}" aria-expanded="${!!open}" title="How this section works" aria-label="How ${esc(title)} works">?</button>` : ''}${tools}</h2>${
       h ? `<div class="s5-helpbox"${open ? '' : ' hidden'} data-helpbox="${esc(title)}">${h.map((x) => `<p>${x}</p>`).join('')}<button type="button" class="s5-linkbtn" data-help-close="${esc(title)}">Got it</button></div>` : ''
     }${body}</section>`;
   };
@@ -238,7 +238,7 @@ export function initSheet5e() {
 </div>
 <div class="cs-abs" role="list" aria-label="Ability checks">${abs}</div>
 <p class="s5-key">Tap a number to roll it. <b>Big number</b> = what you add to the d20 (the modifier); the small box is the score. A temporary change (a spell, potion, mutagen) goes in an effect: <span class="s5-fxb-k">±</span>. Permanent increases come with the level-up.</p>
-<div class="cs-rolls"><div class="cs-svs s5-svs" role="list" aria-label="Saving throws">${svs}</div><div class="cs-atks s5-atks">${atks || '<p class="s5-empty">No attacks yet: add a weapon on the Gear tab.</p>'}</div></div>`;
+<div class="cs-rolls"><div class="cs-svs s5-svs" role="list" aria-label="Saving throws">${svs}</div><div class="cs-atks s5-atks">${atks || '<p class="s5-empty">No attacks yet. <button type="button" class="cmp-btn" data-pick="weapon">+ Add a weapon</button></p>'}</div></div>`;
   };
   const SHIELD = 'M50 3 L95 14 V52 C95 82 75 102 50 113 C25 102 5 82 5 52 V14 Z';
 
@@ -259,7 +259,7 @@ export function initSheet5e() {
     return sec(
       '01',
       'Classes',
-      `<table class="cs-t s5-classes"><thead><tr><th>Class</th><th>Levels</th><th>Subclass</th><th>Hit die</th><th>Spellcasting</th><th>Ability</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="7" class="s5-empty">No class yet.</td></tr>'}</tbody></table>
+      `<table class="cs-t s5-classes"><thead><tr><th>Class</th><th>Levels</th><th>Subclass</th><th>Hit die</th><th>Spellcasting</th><th>Ability</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="7" class="s5-empty">No class yet. Your class decides your hit points, skills and features. <button type="button" class="cmp-btn cs-primary" data-pick="class">Choose a class</button></td></tr>'}</tbody></table>
 <div class="cs-adds"><button type="button" class="cmp-btn cs-primary" data-pick="class">${sh.classes.length ? '+ Multiclass' : '+ Class from the Codex'}</button><button type="button" class="cmp-btn" data-add="classes">+ Custom class</button><button type="button" class="cmp-btn" data-act="features">Add missing class &amp; race features</button></div>
 <p class="cs-hint">+1 takes the next level: its features, hit points, subclass, Ability Score Improvement or feat, and (at 1st level) saves, proficiencies and skills. −1 takes the highest level back exactly. Multiclass spell slots follow the ${sh.ruleset} rules.</p>
 <div data-dyn="res"></div>`,
@@ -383,7 +383,7 @@ export function initSheet5e() {
       '06',
       'Spells/Talents',
       `<div data-dyn="casting"></div><div data-dyn="slots"></div><div data-dyn="limits"></div>
-${lists || '<p class="s5-empty">No spells yet.</p>'}
+${lists || `<p class="s5-empty">${d?.casting?.length ?? derive(sh).casting.length ? 'No spells yet. Your class casts spells: pick them from its list with the button below.' : 'Your class doesn’t cast spells, so you can skip this. Special powers that aren’t spells go under Talents.'}</p>`}
 <div class="cs-adds"><button type="button" class="cmp-btn cs-primary" data-pick="spell">+ Spell from the Codex</button><button type="button" class="cmp-btn" data-add="spells">+ Custom spell</button></div>
 <p class="cs-hint">The tick marks a prepared spell.</p>
 <h3 class="s5-lv">Talents</h3>
@@ -418,7 +418,7 @@ ${tal ? listTools('talents', 'Find a talent') + `<div class="s5-feats${openLists
     return sec(
       '07',
       'Features & traits',
-      `${rows ? listTools('features', 'Find a feature or trait') + `<div class="s5-feats${openLists.has('features') ? ' is-open' : ''}" data-flist="features">${rows}</div>` : ''}${rows ? '' : '<p class="s5-empty">No features yet. “Add missing class &amp; race features” fills them in from the Codex.</p>'}
+      `${rows ? listTools('features', 'Find a feature or trait') + `<div class="s5-feats${openLists.has('features') ? ' is-open' : ''}" data-flist="features">${rows}</div>` : ''}${rows ? '' : `<p class="s5-empty">No features yet. Your race, background and classes give features; ${sh.classes.length || sh.species.name ? '<button type="button" class="cmp-btn cs-primary" data-act="features">Add my class &amp; race features</button>' : 'choose a race and class first.'}</p>`}
 <div class="cs-adds"><button type="button" class="cmp-btn cs-primary" data-pick="feat">+ Feat from the Codex</button><button type="button" class="cmp-btn" data-add="features">+ Feature</button><button type="button" class="cmp-btn s5-edit" data-add="features" data-heading>+ Heading</button></div>
 ${drawChoices()}
 <div class="s5-profs">${lab('Armor', area('profs.armor', 2))}${lab('Weapons', area('profs.weapons', 2))}${lab('Tools', area('profs.tools', 2))}${lab('Languages', area('profs.languages', 2))}</div>
@@ -505,7 +505,7 @@ ${lab('Damage dice', inp(`attacks.${j}.damage`, 'text', 'placeholder="1d8"'))}${
       '08',
       'Equipment',
       `<div class="cs-adds s5-gear-adds"><button type="button" class="cmp-btn cs-primary" data-act="add-items">+ Add items</button><button type="button" class="cmp-btn" data-add="inventory">+ Custom item</button></div>
-${groups || '<p class="s5-empty">Nothing carried yet. “+ Add items” finds weapons, armor, gear, tools and magic items.</p>'}
+${groups || '<p class="s5-empty">Nothing carried yet. Your class and background list your starting equipment. <button type="button" class="cmp-btn cs-primary" data-act="add-items">+ Add items</button></p>'}
 <div class="cs-row s5-money">${(['cp', 'sp', 'ep', 'gp', 'pp'] as const).map((k) => lab(k.toUpperCase(), inp(`money.${k}`, 'num'), `cs-coin cs-coin-${k}`)).join('')}
   ${lab('Carried (lb)', `<output data-o="carry.weight"></output>`)}${lab('Capacity (lb)', `<output data-o="carry.capacity"></output>`)}${lab('Attuned', `<output data-o-att></output>`)}</div>
 <p class="cs-hint">Tick Worn/Wielded for what the character has on: worn armour and shield set the armour class, and an item’s effects apply while it is worn (and attuned, if it needs attunement). Magic items from the Codex come with the effects the sheet can count.</p>`,
@@ -611,23 +611,72 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
       d.hitDice.map((h) => pips(`combat.hitDiceSpent.d${h.die}`, h.total, `Hit dice d${h.die}`, 'spend on a short rest')).join(''),
     );
     // What to do next: the first unfinished setup step, with the button that does it (hidden once done or dismissed).
-    const steps: [boolean, string, string][] = [
-      [!!sh.header.name.trim(), 'Give your character a name', '<button type="button" class="cmp-btn cs-primary" data-next-go="build" data-next-focus="header.name">Type a name</button>'],
-      [!!sh.species.name, 'Choose a race', '<button type="button" class="cmp-btn cs-primary" data-pick="species">Choose a race</button>'],
-      [!!sh.background.name, 'Choose a background', '<button type="button" class="cmp-btn cs-primary" data-pick="background">Choose a background</button>'],
-      [sh.classes.length > 0, 'Choose a class', '<button type="button" class="cmp-btn cs-primary" data-pick="class">Choose a class</button>'],
-      [ABILITIES.some((a) => sh.abilities[a].base !== 10), 'Type your six ability scores (rolled, point buy or the standard array 15, 14, 13, 12, 10, 8)', '<button type="button" class="cmp-btn cs-primary" data-next-go="abilities" data-next-focus="abilities.str.base">Enter scores</button>'],
-      [sh.inventory.length > 0, 'Add your starting equipment', '<button type="button" class="cmp-btn cs-primary" data-act="add-items">+ Add items</button>'],
-      [!d.casting.length || sh.spells.length > 0, 'Pick your spells', '<button type="button" class="cmp-btn cs-primary" data-pick="spell">+ Spells from the Codex</button>'],
-    ];
-    const todo = steps.filter((x) => !x[0]);
+    // What is left to build: every open choice and every rule broken, each with the button that fixes it.
+    // Shown above the hero, counted on the tabs and on each section's heading; gone when the sheet is complete.
+    const btn = (label: string, attrs: string, primary = true) => `<button type="button" class="cmp-btn${primary ? ' cs-primary' : ''}" ${attrs}>${esc(label)}</button>`;
+    const go = (tab: string, focus = '') => `data-next-go="${tab}"${focus ? ` data-next-focus="${focus}"` : ''}`;
+    type Left = { tab: string; sec: string; text: string; fix: string; warn?: boolean };
+    const left: Left[] = [];
+    if (!sh.header.name.trim()) left.push({ tab: 'build', sec: 'Identity', text: 'Name your character.', fix: btn('Type a name', go('build', 'header.name')) });
+    if (!sh.species.name) left.push({ tab: 'build', sec: 'Identity', text: 'Choose a race: it gives speed, senses, traits and often skills or languages.', fix: btn('Choose a race', 'data-pick="species"') });
+    if (!sh.background.name) left.push({ tab: 'build', sec: 'Identity', text: `Choose a background: it gives two skills and a tool or language${sh.ruleset === '2024' ? ', plus ability increases and a feat' : ''}.`, fix: btn('Choose a background', 'data-pick="background"') });
+    if (!sh.classes.length) left.push({ tab: 'build', sec: 'Classes', text: 'Choose a class: it sets your hit points, proficiencies and features.', fix: btn('Choose a class', 'data-pick="class"') });
+    if (ABILITIES.every((a) => sh.abilities[a].base === 10)) left.push({ tab: 'abilities', sec: 'Abilities & skills', text: 'Type your six ability scores: rolled, point buy, or the standard array 15, 14, 13, 12, 10, 8.', fix: btn('Enter scores', go('abilities', 'abilities.str.base')) });
+    if (rulesCache) {
+      const R = rulesCache;
+      sh.classes.forEach((c, i) => {
+        if (!c.slug || c.subclass.trim()) return;
+        const at = Math.min(...R.subclasses.filter((x) => x.cls === c.slug).map((x) => Math.min(...x.features.map((f: { l: number }) => f.l), 99)));
+        if (Number.isFinite(at) && at < 99 && c.levels >= at) left.push({ tab: 'build', sec: 'Classes', text: `${c.name}: choose a subclass (from level ${at}).`, fix: btn('Choose subclass', go('build', `classes.${i}.subclass`)) });
+      });
+      for (const l of spellLimits(sh, R.classes)) {
+        const what = l.mode === 'known' ? 'spells known' : 'prepared spells';
+        if (l.cantrips != null && l.haveCantrips < l.cantrips) left.push({ tab: 'spells', sec: 'Spells/Talents', text: `${l.cls}: ${l.cantrips - l.haveCantrips} cantrip${l.cantrips - l.haveCantrips > 1 ? 's' : ''} left to pick.`, fix: btn('Pick cantrips', 'data-pick="spell"') });
+        if (l.leveled != null && l.haveLeveled < l.leveled) left.push({ tab: 'spells', sec: 'Spells/Talents', text: `${l.cls}: ${l.leveled - l.haveLeveled} ${what} left to pick.`, fix: btn('Pick spells', 'data-pick="spell"') });
+        if (l.cantrips != null && l.haveCantrips > l.cantrips) left.push({ tab: 'spells', sec: 'Spells/Talents', warn: true, text: `${l.cls}: ${l.haveCantrips} cantrips, but you can know ${l.cantrips}. Remove ${l.haveCantrips - l.cantrips}.`, fix: btn('Go to spells', go('spells'), false) });
+        if (l.leveled != null && l.haveLeveled > l.leveled) left.push({ tab: 'spells', sec: 'Spells/Talents', warn: true, text: `${l.cls}: ${l.haveLeveled} ${what}, but you can have ${l.leveled}. ${l.mode === 'known' ? 'Remove' : 'Untick'} ${l.haveLeveled - l.leveled}.`, fix: btn('Go to spells', go('spells'), false) });
+      }
+    }
+    if (sh.classes.length && !sh.inventory.length) left.push({ tab: 'gear', sec: 'Equipment', text: 'Add your starting equipment (your class and background list it).', fix: btn('+ Add items', 'data-act="add-items"') });
+    const attN = sh.inventory.filter((i) => i.attuned).length;
+    if (attN > 3) left.push({ tab: 'gear', sec: 'Equipment', warn: true, text: `${attN} items attuned, but the limit is 3. Untick Attuned on ${attN - 3}.`, fix: btn('Go to equipment', go('gear'), false) });
+    if (d.hpMax > 0 && sh.combat.hp > d.hpMax && sh.combat.hpMaxOverride === null) left.push({ tab: 'combat', sec: 'Combat', warn: true, text: `Current HP ${sh.combat.hp} is above your maximum ${d.hpMax}.`, fix: btn(`Set to ${d.hpMax}`, 'data-fix-hp', false) });
+    for (const c of sh.classes) {
+      if (sh.classes.length < 2 || !rulesCache) break;
+      const rc = rulesCache.classes.find((x) => x.slug === c.slug) as any;
+      const mc = rc?.build?.mc;
+      if (!mc?.req?.length) continue;
+      const ok = mc.any ? mc.req.some(([a, m]: [Ab, number]) => d.scores[a] >= m) : mc.req.every(([a, m]: [Ab, number]) => d.scores[a] >= m);
+      if (!ok) left.push({ tab: 'abilities', sec: 'Abilities & skills', warn: true, text: `Multiclassing ${c.name} needs ${mc.req.map(([a, m]: [Ab, number]) => `${AB_NAME[a]} ${m}`).join(mc.any ? ' or ' : ' and ')}. Your scores don’t meet it (ask your DM, or fix the scores).`, fix: btn('Check scores', go('abilities'), false) });
+    }
+    for (const n of d.notes) if (/more than your capacity/.test(n)) left.push({ tab: 'gear', sec: 'Equipment', warn: true, text: n, fix: btn('Go to equipment', go('gear'), false) });
     let hidden = false;
     try { hidden = localStorage.getItem(`cs5-next:${id}`) === '0'; } catch { /* private mode */ }
-    const nsig = JSON.stringify([todo.map((x) => x[1]), hidden, readonly]);
-    if (nsig !== nextSig) nextEl.innerHTML = ((nextSig = nsig), (
-      !todo.length || hidden || readonly
+    const todoN = left.filter((x) => !x.warn).length, warnN = left.length - todoN;
+    const nsig = JSON.stringify([left.map((x) => x.text), hidden, readonly]);
+    if (nsig !== nextSig) {
+      nextSig = nsig;
+      nextEl.innerHTML = !left.length || readonly
         ? ''
-        : `<span class="s5-next-n">Setup ${steps.length - todo.length}/${steps.length}</span><span class="s5-next-t"><b>Next:</b> ${esc(todo[0][1])}</span>${todo[0][2]}${sh.classes.length ? '' : '<button type="button" class="cmp-btn" data-act="guide">Step-by-step guide</button>'}<button type="button" class="s5-linkbtn" data-next-hide>Hide</button>`));
+        : hidden
+        ? `<span class="s5-next-t">${todoN ? `<b>${todoN}</b> thing${todoN > 1 ? 's' : ''} left to build` : ''}${todoN && warnN ? ' · ' : ''}${warnN ? `<b>${warnN}</b> to check` : ''}</span><button type="button" class="s5-linkbtn" data-next-show>Show</button>`
+        : `<div class="s5-next-h"><b>${todoN ? 'To finish this character' : 'Check these'}</b>${todoN && warnN ? ` <small>${todoN} to do · ${warnN} to check</small>` : ''}<button type="button" class="s5-linkbtn" data-next-hide>Hide</button></div><ol class="s5-left">${left
+            .map((x) => `<li class="${x.warn ? 'is-warn' : ''}"><span>${x.warn ? '<b>Check:</b> ' : ''}${esc(x.text)}</span>${x.fix}</li>`)
+            .join('')}</ol>${sh.classes.length ? '' : '<p class="cs-hint">Or let the <button type="button" class="s5-linkbtn" data-act="guide">step-by-step guide</button> walk you through it.</p>'}`;
+      // Markers: how many open items each tab and each section has.
+      const per = (k: keyof Left) => left.reduce((m, x) => m.set(x[k] as string, (m.get(x[k] as string) ?? 0) + 1), new Map<string, number>());
+      const byTab = per('tab'), bySec = per('sec');
+      root.querySelectorAll<HTMLElement>('[data-tab-link]').forEach((a) => {
+        a.querySelector('.s5-tbadge')?.remove();
+        const n = byTab.get(a.dataset.tabLink!);
+        if (n) a.insertAdjacentHTML('beforeend', `<b class="s5-tbadge" title="${n} open on this tab">${n}</b>`);
+      });
+      form.querySelectorAll<HTMLElement>('section[data-sec]').forEach((sct) => {
+        sct.querySelector('.s5-sbadge')?.remove();
+        const n = bySec.get(sct.dataset.sec!);
+        if (n) sct.querySelector('h2')?.insertAdjacentHTML('beforeend', `<span class="s5-sbadge">${n} left</span>`);
+      });
+    }
     dyn('death', [sh.combat.deathOk, sh.combat.deathFail], () => pips('combat.deathOk', 3, 'Death saves ✓', '', true) + pips('combat.deathFail', 3, 'Death saves ✗', '', true));
     dyn('casting', [d.casting, d.pact, d.casterLevel, d.multiclassSlots], () =>
       d.casting.length
@@ -1177,6 +1226,14 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
       f?.scrollIntoView({ block: 'center' });
       f?.focus();
       return;
+    }
+    if (t.closest('[data-next-show]')) {
+      try { localStorage.removeItem(`cs5-next:${id}`); } catch { /* private mode */ }
+      return recalc();
+    }
+    if (t.closest('[data-fix-hp]')) {
+      sh.combat.hp = d.hpMax;
+      return changed(true);
     }
     if (t.closest('[data-next-hide]')) {
       try { localStorage.setItem(`cs5-next:${id}`, '0'); } catch { /* private mode */ }
