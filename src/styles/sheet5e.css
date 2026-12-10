@@ -385,3 +385,4 @@ output.is-typed { text-decoration: underline wavy #b07d00; text-underline-offset
 .s5-turnb.is-used { background: #000; color: #fff; text-decoration: line-through; }
 .s5-adv { margin: 8px 0; }
 .s5-adv > summary { cursor: pointer; font: 600 12px var(--font-mono); text-transform: uppercase; }
+.s5-spells .s5-sn { width: 55%; } .is-play .s5-spells .s5-sn { width: auto; }
