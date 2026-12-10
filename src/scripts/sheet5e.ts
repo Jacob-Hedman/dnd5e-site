@@ -12,7 +12,7 @@
 import { highlightRules } from '../lib/rules-core';
 import {
   ABILITIES, AB_NAME, SKILLS, SKILL_BY_NAME, normalize, derive, signed, itemFromCodex,
-  casterOf, planLevel, applyLevel, splitOptions, backgroundSkills, SPECIES_SKIP, removeLevel, featAbility, prereqProblems, speciesBonuses, setGrant, spellLimits, resources, restResources, granted, fxFor, fxKeys, magicItemFromCodex,
+  casterOf, optionLimits, planLevel, applyLevel, splitOptions, backgroundSkills, SPECIES_SKIP, removeLevel, featAbility, prereqProblems, speciesBonuses, setGrant, spellLimits, resources, restResources, granted, fxFor, fxKeys, magicItemFromCodex,
   type Sheet, type Derived, type Feature, type Effect, type EffMod, type Item, type Attack, type Ab, type Grant, type RClass, type RSub,
 } from '../lib/sheet5e';
 import { gi } from '../lib/gameicons';
@@ -629,6 +629,10 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
         const at = Math.min(...R.subclasses.filter((x) => x.cls === c.slug).map((x) => Math.min(...x.features.map((f: { l: number }) => f.l), 99)));
         if (Number.isFinite(at) && at < 99 && c.levels >= at) left.push({ tab: 'build', sec: 'Classes', text: `${c.name}: choose a subclass (from level ${at}).`, fix: btn('Choose subclass', go('build', `classes.${i}.subclass`)) });
       });
+      for (const l of optionLimits(sh, R.options ?? [])) {
+        if (l.have < l.max) left.push({ tab: 'spells', sec: 'Spells/Talents', text: `${l.cls}: ${l.max - l.have} ${l.label} left to pick.`, fix: btn('Pick them', 'data-pick="option"') });
+        if (l.have > l.max) left.push({ tab: 'spells', sec: 'Spells/Talents', warn: true, text: `${l.cls}: ${l.have} ${l.label}, but you can know ${l.max}. Remove ${l.have - l.max}.`, fix: btn('Go to talents', go('spells'), false) });
+      }
       for (const l of spellLimits(sh, R.classes)) {
         const what = l.mode === 'known' ? 'spells known' : 'prepared spells';
         if (l.cantrips != null && l.haveCantrips < l.cantrips) left.push({ tab: 'spells', sec: 'Spells/Talents', text: `${l.cls}: ${l.cantrips - l.haveCantrips} cantrip${l.cantrips - l.haveCantrips > 1 ? 's' : ''} left to pick.`, fix: btn('Pick cantrips', 'data-pick="spell"') });
@@ -1342,6 +1346,7 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
     if (mk != null) return makeAttack(Number(mk));
     const pick = t.closest<HTMLElement>('[data-pick]')?.dataset.pick;
     if (pick === 'spell') return pickSpells();
+    if (pick === 'option') return pickSpells('other');
     if (pick) return pickFromCodex(pick);
     const q = t.closest<HTMLElement>('[data-hpq-act]')?.dataset.hpqAct;
     if (q) return hpChange(q, form.querySelector<HTMLInputElement>('[data-hpq]')!);
@@ -1888,7 +1893,7 @@ ${total < 20 ? '<button type="button" class="cmp-btn" data-padd>+ Add another cl
    * The sheet's spell picker: starts on your classes' lists and the levels you can cast, sorted by spell level;
    * level buttons, a class choice, a school choice and search narrow it; several spells are selected at once.
    */
-  async function pickSpells() {
+  async function pickSpells(start: 'spells' | 'other' = 'spells') {
     const R = await getRules();
     if (!R) return;
     const casters = sh.classes.filter((c) => c.levels > 0 && c.slug && casterOf(c) !== 'none');
@@ -1905,17 +1910,37 @@ ${total < 20 ? '<button type="button" class="cmp-btn" data-padd>+ Add another cl
     const canCast = (l: number) => l === 0 || l <= top;
     let on = new Set(lvls.filter((l) => !casters.length || canCast(l)));
     let cls = casters.length ? 'mine' : 'any';
+    let mode = start;
+    // "Other": class options you pick and keep (invocations, maneuvers, infusions, disciplines, blood curses, mutagens…).
+    const opts: any[] = R.options ?? [];
+    const olims = optionLimits(sh, opts);
+    const oLine = olims.map((l) => `<b>${esc(l.cls)}</b>: ${Math.max(0, l.max - l.have)} ${esc(l.label)} left`).join(' · ');
+    const lvlOf = (name: string) => sh.classes.filter((c) => c.name.toLowerCase() === name.toLowerCase() || base(c.slug) === name.toLowerCase().replace(/\s+/g, '-')).reduce((t, c) => t + c.levels, 0);
+    const subOk = (x: any) => {
+      const c = sh.classes.find((cc) => cc.name.toLowerCase() === String(x.cls).toLowerCase() || base(cc.slug) === String(x.cls).toLowerCase().replace(/\s+/g, '-'));
+      if (!c) return false;
+      if (x.type === 'Battle Master Maneuver') return /battle ?master/i.test(c.subclass);
+      if (x.type === 'Elemental Discipline') return /four elements/i.test(c.subclass);
+      if (x.type === 'mutagen') return /mutant/i.test(c.subclass);
+      return true;
+    };
+    const lvlNeed = (x: any) => Number(/(\d+)(?:st|nd|rd|th)[ -]level/i.exec(String(x.prerequisite ?? ''))?.[1] ?? 0);
+    const kindName = (t: string) => String(t ?? '').replace(/[-_]/g, ' ').replace(/^./, (c) => c.toUpperCase());
     const wrap = document.createElement('div');
     wrap.className = 's5-ipick';
-    wrap.innerHTML = `${limLine ? `<p class="cs-hint">Still to pick: ${limLine}.</p>` : ''}
-<div class="s5-cats" role="group" aria-label="Spell level" data-lvls>${lvls.map((l) => `<button type="button" class="s5-cat${on.has(l) ? ' is-on' : ''}" data-lv="${l}" aria-pressed="${on.has(l)}"${casters.length && !canCast(l) ? ' title="Above your spell slots"' : ''}>${l ? ord(l) : 'Cantrips'}</button>`).join('')}</div>
+    wrap.innerHTML = `<div class="s5-ptabs" role="tablist"><button type="button" role="tab" data-mode-tab="spells" aria-selected="${mode === 'spells'}">Spells</button><button type="button" role="tab" data-mode-tab="other" aria-selected="${mode === 'other'}" title="Class options that aren’t spells: invocations, maneuvers, infusions, disciplines, blood curses, mutagens…">Other</button></div>
+<p class="cs-hint" data-for="other">Class options you pick and keep: eldritch invocations, Battle Master maneuvers, artificer infusions, elemental disciplines, blood curses, crimson rites and mutagens. They go under Talents.${oLine ? ` Still to pick: ${oLine}.` : ''}</p>
+<label class="cs-check" data-for="other"><input type="checkbox" data-qual checked /><span>Only what my classes, subclasses and levels allow</span></label>
+<div data-for="spells">${limLine ? `<p class="cs-hint">Still to pick: ${limLine}.</p>` : ''}</div>
+<div class="s5-cats" role="group" aria-label="Spell level" data-lvls data-for="spells">${lvls.map((l) => `<button type="button" class="s5-cat${on.has(l) ? ' is-on' : ''}" data-lv="${l}" aria-pressed="${on.has(l)}"${casters.length && !canCast(l) ? ' title="Above your spell slots"' : ''}>${l ? ord(l) : 'Cantrips'}</button>`).join('')}</div>
 <div class="cs-cx s5-spf"><input type="search" placeholder="Search spells" aria-label="Search spells" data-q />
 <select data-cls aria-label="Class list"><option value="mine"${cls === 'mine' ? ' selected' : ''}>My classes’ lists</option>${casters.map((c) => `<option value="${esc(base(c.slug))}">${esc(c.name)} list</option>`).join('')}<option value="any"${cls === 'any' ? ' selected' : ''}>Every class</option></select>
-<select data-school aria-label="School"><option value="">Any school</option>${[...new Set(R.spells.map((x: any) => x.school).filter(Boolean))].sort().map((x) => `<option>${esc(String(x))}</option>`).join('')}</select>
-<label class="cs-check s5-both"><input type="checkbox" data-both /><span>Both rule sets</span></label></div>
+<select data-school data-for="spells" aria-label="School"><option value="">Any school</option>${[...new Set(R.spells.map((x: any) => x.school).filter(Boolean))].sort().map((x) => `<option>${esc(String(x))}</option>`).join('')}</select>
+<label class="cs-check s5-both" data-for="spells"><input type="checkbox" data-both /><span>Both rule sets</span></label></div>
 <div class="s5-added" data-added hidden></div><ul class="s5-ilist" data-res></ul>`;
     const q = wrap.querySelector<HTMLInputElement>('[data-q]')!;
     const both = wrap.querySelector<HTMLInputElement>('[data-both]')!;
+    const qual = wrap.querySelector<HTMLInputElement>('[data-qual]')!;
     const selCls = wrap.querySelector<HTMLSelectElement>('[data-cls]')!;
     const selSchool = wrap.querySelector<HTMLSelectElement>('[data-school]')!;
     const res = wrap.querySelector<HTMLElement>('[data-res]')!;
@@ -1928,7 +1953,35 @@ ${total < 20 ? '<button type="button" class="cmp-btn" data-padd>+ Add another cl
       return `<li class="s5-irow${sel ? ' is-added' : ''}${onSheet ? ' is-have' : ''}" data-key="${esc(x.slug)}"><span class="s5-iname">${esc(x.name)}${x.rs !== sh.ruleset ? ` <small>(${esc(x.rs)})</small>` : ''}</span><small class="s5-idet">${esc([x.level ? `${ord(x.level)} level` : 'Cantrip', x.school, x.classes?.join(', '), casters.length && x.level > top ? 'above your spell slots' : ''].filter(Boolean).join(' · '))}</small>
 <span class="s5-iacts">${onSheet ? '<small class="s5-have">On the sheet</small>' : `<button type="button" class="s5-ib is-add" data-tog="${esc(x.slug)}" aria-pressed="${sel}">${sel ? '✓ Selected' : '+ Select'}</button>`}</span></li>`;
     };
+    const optRow = (x: any) => {
+      const onSheet = sh.talents.some((t) => t.slug === x.slug);
+      const sel = picked.has(x.slug);
+      return `<li class="s5-irow${sel ? ' is-added' : ''}${onSheet ? ' is-have' : ''}" data-key="${esc(x.slug)}"><span class="s5-iname">${esc(x.name)}</span><small class="s5-idet">${esc([x.cls, x.prerequisite && `needs ${String(x.prerequisite).replace(/\*/g, '')}`].filter(Boolean).join(' · '))}</small>
+<span class="s5-iacts">${onSheet ? '<small class="s5-have">On the sheet</small>' : `<button type="button" class="s5-ib is-add" data-tog="${esc(x.slug)}" aria-pressed="${sel}">${sel ? '✓ Selected' : '+ Select'}</button>`}</span></li>`;
+    };
+    const showOther = () => {
+      const words = q.value.toLowerCase().split(/\s+/).filter(Boolean);
+      const list = opts
+        .filter((x) => !qual.checked || (subOk(x) && lvlNeed(x) <= lvlOf(x.cls)))
+        .filter((x) => words.every((w) => x.name.toLowerCase().includes(w)))
+        .sort((a, b) => String(a.type).localeCompare(String(b.type)) || a.name.localeCompare(b.name));
+      let ty = '';
+      res.innerHTML = list.length
+        ? list.map((x) => {
+            const h = x.type !== ty ? `<li class="s5-lvh">${esc(kindName(x.type))} · ${esc(x.cls)}</li>` : '';
+            ty = x.type;
+            return h + optRow(x);
+          }).join('')
+        : `<li class="s5-empty">${qual.checked ? 'Your classes have no options like these at this level. Untick “Only what my classes… allow” to see them all.' : 'Nothing found.'}</li>`;
+    };
+    const paintMode = () => {
+      wrap.querySelectorAll<HTMLElement>('[data-for]').forEach((el) => (el.hidden = el.dataset.for !== mode));
+      selCls.hidden = mode === 'other';
+      wrap.querySelectorAll<HTMLElement>('[data-mode-tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.modeTab === mode)));
+      q.placeholder = mode === 'other' ? 'Search options' : 'Search spells';
+    };
     const show = () => {
+      if (mode === 'other') return showOther();
       const words = q.value.toLowerCase().split(/\s+/).filter(Boolean);
       const list = R.spells
         .filter((x: any) => (both.checked || x.rs === sh.ruleset) && on.has(x.level ?? 0))
@@ -1947,13 +2000,19 @@ ${total < 20 ? '<button type="button" class="cmp-btn" data-padd>+ Add another cl
     };
     const okBtn = root.querySelector<HTMLButtonElement>('[data-dlg] [data-dlg-ok]')!;
     const sync = () => {
-      okBtn.textContent = picked.size ? `Add ${picked.size} spell${picked.size > 1 ? 's' : ''} to the sheet` : 'Add to the sheet';
+      okBtn.textContent = picked.size ? `Add ${picked.size} to the sheet` : 'Add to the sheet';
       okBtn.disabled = !picked.size;
       addedEl.hidden = !picked.size;
       addedEl.innerHTML = picked.size ? `<span class="s5-added-l">Selected:</span>${[...picked.values()].map((x) => `<button type="button" class="s5-chip" data-tog="${esc(x.slug)}">${esc(x.name)} <span aria-hidden="true">×</span></button>`).join('')}` : '';
     };
     wrap.addEventListener('click', (e) => {
       const t = e.target as HTMLElement;
+      const mt = t.closest<HTMLElement>('[data-mode-tab]');
+      if (mt) {
+        mode = mt.dataset.modeTab as 'spells' | 'other';
+        paintMode();
+        return show();
+      }
       const lb = t.closest<HTMLElement>('[data-lv]');
       if (lb) {
         const l = Number(lb.dataset.lv);
@@ -1965,7 +2024,7 @@ ${total < 20 ? '<button type="button" class="cmp-btn" data-padd>+ Add another cl
       }
       const k = t.closest<HTMLElement>('[data-tog]')?.dataset.tog ?? (t.closest('.s5-iacts, .s5-added') ? null : t.closest<HTMLElement>('.s5-irow:not(.is-have)')?.dataset.key);
       if (!k) return;
-      const x = R.spells.find((y: any) => y.slug === k);
+      const x = R.spells.find((y: any) => y.slug === k) ?? opts.find((y) => y.slug === k);
       if (!x) return;
       if (picked.has(k)) picked.delete(k);
       else picked.set(k, x);
@@ -1974,20 +2033,26 @@ ${total < 20 ? '<button type="button" class="cmp-btn" data-padd>+ Add another cl
     });
     q.addEventListener('input', show);
     both.addEventListener('change', show);
+    qual.addEventListener('change', show);
     selSchool.addEventListener('change', show);
+    paintMode();
     selCls.addEventListener('change', () => ((cls = selCls.value), show()));
     show();
-    const pending = ask(root, 'Add spells', wrap, 'Add to the sheet');
+    const pending = ask(root, 'Add spells and class options', wrap, 'Add to the sheet');
     sync();
     const ok = await pending;
     okBtn.disabled = false;
     if (ok && picked.size) {
       for (const x of picked.values()) {
+        if (x.type !== undefined && x.level === undefined) {
+          sh.talents.push({ name: x.name, slug: x.slug, source: [kindName(x.type), x.cls].filter(Boolean).join(' · '), text: x.t ?? '', uses: '' });
+          continue;
+        }
         const c = sh.classes.find((cc) => x.classes?.some((s2: string) => base(s2) === base(cc.slug || cc.name.toLowerCase())));
         sh.spells.push({ name: x.name, slug: x.slug, level: x.level ?? 0, cls: c?.name ?? '', prepared: false, notes: '' });
       }
       changed(true);
-      status(`Added ${picked.size} spell${picked.size > 1 ? 's' : ''}`);
+      status(`Added ${picked.size}`);
     }
   }
 
