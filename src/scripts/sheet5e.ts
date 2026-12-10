@@ -369,7 +369,7 @@ export function initSheet5e() {
           .map(
             (i) => `<tr><td class="s5-c">${sh.spells[i].level ? chk(`spells.${i}.prepared`, 'aria-label="Prepared"') : ''}</td>
   <td class="s5-sn">${sh.spells[i].slug ? link('spell', sh.spells[i].slug, sh.spells[i].name) : inp(`spells.${i}.name`)}</td>
-  <td>${inp(`spells.${i}.cls`, 'text', 'placeholder="Class"')}</td><td>${inp(`spells.${i}.notes`, 'text', 'placeholder="Notes"')}</td><td>${del('spells', i)}</td></tr>`,
+  <td${sh.classes.length <= 1 ? ' class="s5-edit"' : ''}>${inp(`spells.${i}.cls`, 'text', 'placeholder="Class"')}</td><td${sh.spells[i].notes ? '' : ' class="s5-edit"'}>${inp(`spells.${i}.notes`, 'text', 'placeholder="Notes"')}</td><td class="s5-edit">${del('spells', i)}</td></tr>`,
           )
           .join('')}</tbody></table>`,
       )
@@ -1596,7 +1596,7 @@ ${total < 20 ? '<button type="button" class="cmp-btn" data-padd>+ Add another cl
     if (!R) return;
     const skip = fromNew ? 1 : 0;
     const step = (n: number, t: string) => `Step ${n - skip} of ${7 - skip} · ${t}`;
-    const intro = (t: string) => `<p class="cs-hint">${t} Cancel skips this step.</p>`;
+    const intro = (t: string) => `<p class="cs-hint">${t} Skip step leaves it for later.</p>`;
     const dlgEl = root.querySelector<HTMLDialogElement>('[data-dlg]')!;
     /** The next dialog shows Back (every step but the first). */
     const withBack = (on: boolean) => (on ? (dlgEl.dataset.back = '1') : delete dlgEl.dataset.back);
@@ -1864,7 +1864,8 @@ ${total < 20 ? '<button type="button" class="cmp-btn" data-padd>+ Add another cl
     const show = () => {
       const words = q.value.toLowerCase().split(/\s+/).filter(Boolean);
       const ql = q.value.trim().toLowerCase();
-      const rank = (x: any) => { const nm = x.name.toLowerCase(); return nm === ql ? 0 : nm.startsWith(ql) ? 1 : 2; };
+      // Exact and prefix matches first; subraces and variants after the main races.
+      const rank = (x: any) => { const nm = x.name.toLowerCase(); return (nm === ql ? 0 : nm.startsWith(ql) ? 1 : 2) + (x.parent ? 3 : 0); };
       const hits = items
         .filter((x) => (both.checked || sameRules(x)) && words.every((w) => x.name.toLowerCase().includes(w)))
         .sort((a, b) => rank(a) - rank(b))
@@ -1949,8 +1950,8 @@ ${total < 20 ? '<button type="button" class="cmp-btn" data-padd>+ Add another cl
       return null;
     }
   };
-  const abSel = (name: string, from: readonly Ab[], blank = '—') =>
-    `<select data-${name}><option value="">${blank}</option>${from.map((a) => `<option value="${a}">${AB_NAME[a]}</option>`).join('')}</select>`;
+  const abSel = (name: string, from: readonly Ab[], blank = '—', pre = '') =>
+    `<select data-${name}><option value="">${blank}</option>${from.map((a) => `<option value="${a}"${a === pre ? ' selected' : ''}>${AB_NAME[a]}</option>`).join('')}</select>`;
   const pickAb = (wrap: HTMLElement, name: string) => (wrap.querySelector<HTMLSelectElement>(`[data-${name}]`)?.value ?? '') as Ab | '';
   const scoreNow = (a: Ab) => d.scores[a];
   /**
@@ -2225,7 +2226,7 @@ ${total < 20 ? '<button type="button" class="cmp-btn" data-padd>+ Add another cl
     const html: string[] = [];
     if (opts.length === 3)
       html.push(`<fieldset class="s5-fs"><legend>Ability scores: ${opts.map((a) => AB_NAME[a]).join(', ')}</legend>
-<label class="cs-check"><input type="radio" name="bgm" value="21" checked /><span>+2 and +1:</span></label> ${abSel('bg2', opts)} +2, ${abSel('bg1', opts)} +1<br />
+<label class="cs-check"><input type="radio" name="bgm" value="21" checked /><span>+2 and +1:</span></label> ${abSel('bg2', opts, '—', [...opts].sort((p, q) => scoreNow(q) - scoreNow(p))[0])} +2, ${abSel('bg1', opts, '—', [...opts].sort((p, q) => scoreNow(q) - scoreNow(p))[1])} +1<br />
 <label class="cs-check"><input type="radio" name="bgm" value="111" /><span>+1 to all three</span></label></fieldset>`);
     if (bs.fixed.length) html.push(`<p><b>Skills:</b> ${esc(bs.fixed.join(', '))}</p>`);
     if (bs.choose)
