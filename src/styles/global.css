@@ -528,9 +528,10 @@
   .cs-cx-list button { display: grid; gap: 1px; width: 100%; text-align: left; border: 0; border-bottom: 1px solid var(--color-soft); background: #fff; padding: 7px 4px; cursor: pointer; font: 700 14px var(--font-sans); }
   .cs-cx-list button:hover, .cs-cx-list button:focus-visible { background: var(--color-sodium); outline: none; }
   .cs-cx-list small { font: 500 11px var(--font-mono); color: var(--color-faint); }
-  .cs-cx-list button { grid-template-columns: 22px minmax(0, 1fr); }
-  .cs-cx-list button > * { grid-column: 2; }
-  .cs-cx-list button::before { content: ''; grid-row: 1 / span 2; align-self: center; width: 14px; height: 14px; border: 2px solid #000; background: #fff; }
+  /* A tick box only on lists where several can be chosen (aria-pressed); a single choice is a plain row. */
+  .cs-cx-list button[aria-pressed] { grid-template-columns: 22px minmax(0, 1fr); }
+  .cs-cx-list button[aria-pressed] > * { grid-column: 2; }
+  .cs-cx-list button[aria-pressed]::before { content: ''; grid-row: 1 / span 2; align-self: center; width: 14px; height: 14px; border: 2px solid #000; background: #fff; }
   .cs-cx-list button[aria-pressed="true"] { background: #000; color: #fff; }
   .cs-cx-list button[aria-pressed="true"] small { color: #c8c8c8; }
   .cs-cx-list button[aria-pressed="true"]::before { content: '✓'; display: grid; place-items: center; font: 900 11px/1 var(--font-sans); color: #000; border-color: #fff; }
