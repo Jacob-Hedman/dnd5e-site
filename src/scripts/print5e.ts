@@ -43,9 +43,22 @@ export async function initPrint5e() {
         printed: new Date().toISOString().slice(0, 10), rev: row.rev,
       });
     };
+    // A page that runs a little long (the footer alone spilling onto an extra sheet of paper) gets its feature
+    // text shrunk to fit; a much longer one keeps its size and continues on the next sheet.
+    const fit = () => {
+      const max = (277 * 96) / 25.4;
+      for (const pg of pages.querySelectorAll<HTMLElement>('.pg-2, .pg-4')) {
+        const cols = [...pg.querySelectorAll<HTMLElement>('.ft-cols')];
+        cols.forEach((c) => (c.style.zoom = ''));
+        if (pg.scrollHeight <= max + 1 || pg.scrollHeight > max * 1.25) continue;
+        for (let z = 0.96; z >= 0.8 && pg.scrollHeight > max + 1; z -= 0.02) cols.forEach((c) => (c.style.zoom = String(z)));
+      }
+    };
+    const redraw = () => { draw(); fit(); };
     draw();
-    document.querySelectorAll('[data-opt]').forEach((el) => el.addEventListener('change', draw));
+    document.querySelectorAll('[data-opt]').forEach((el) => el.addEventListener('change', redraw));
     await document.fonts.ready;
+    fit();
     status.textContent = `${sh.header.name || 'Character'}: ready to print (${style === 'classic' ? 'Classic' : 'Modern'})`;
     go.disabled = false;
     go.addEventListener('click', () => window.print());
