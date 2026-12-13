@@ -12,7 +12,7 @@
 import { highlightRules } from '../lib/rules-core';
 import {
   ABILITIES, AB_NAME, SKILLS, SKILL_BY_NAME, normalize, derive, signed, itemFromCodex,
-  casterOf, optionLimits, planLevel, applyLevel, splitOptions, backgroundSkills, SPECIES_SKIP, removeLevel, featAbility, prereqProblems, speciesBonuses, setGrant, spellLimits, roomToPrepare, lineagesOf, speciesTraits, speciesSpeed, speciesSkills, speciesOriginFeat, armorProblems, resources, restResources, granted, fxFor, fxKeys, magicItemFromCodex,
+  casterOf, optionLimits, planLevel, applyLevel, splitOptions, backgroundSkills, SPECIES_SKIP, removeLevel, featAbility, prereqProblems, speciesBonuses, setGrant, spellLimits, roomToPrepare, lineagesOf, speciesTraits, featChoices, speciesSpeed, speciesSkills, speciesOriginFeat, armorProblems, resources, restResources, granted, fxFor, fxKeys, magicItemFromCodex,
   type Sheet, type Derived, type Feature, type Effect, type EffMod, type Item, type Attack, type Ab, type Grant, type RClass, type RSub,
 } from '../lib/sheet5e';
 import { gi } from '../lib/gameicons';
@@ -2629,7 +2629,7 @@ ${total < 20 ? '<button type="button" class="cmp-btn" data-padd>+ Add another cl
         })
         .join('')}</div></fieldset>`);
     if (p.expertise)
-      html.push(`<fieldset class="s5-fs"><legend>Expertise: choose ${p.expertise} proficient skills</legend><div class="s5-skillpick">${SKILLS.map(([k, n]) => {
+      html.push(`<fieldset class="s5-fs"><legend>Expertise: choose ${p.expertise} proficient skill${p.expertise > 1 ? 's' : ''}</legend><div class="s5-skillpick">${SKILLS.filter(([, n]) => !p.expertiseFrom.length || p.expertiseFrom.includes(n)).map(([k, n]) => {
         const has = sh.skills[k] === 2 || d.granted.skills[k]?.expert;
         return `<label class="cs-check"><input type="checkbox" data-exp value="${esc(n)}"${has ? ' disabled' : ''} /><span>${esc(n)}${has ? ' (expert)' : ''}</span></label>`;
       }).join('')}</div><p class="cs-hint">Only skills you are proficient in can be picked; tick skills above first. Thieves’ Tools expertise: note it on the Tools line.</p></fieldset>`);
@@ -2743,9 +2743,13 @@ ${total < 20 ? '<button type="button" class="cmp-btn" data-padd>+ Add another cl
     };
     const ok = await ask(root, `${cls.name} level ${p.level}${p.multiclass ? ' (multiclass)' : ''}`, wrap, 'Take the level', check);
     if (!ok) return;
+    const before = new Set(sh.grants.map((g) => g.src));
     applyLevel(sh, p, choices);
     changed(true);
     status(`${cls.name} ${p.level} added`);
+    const fsrc = sh.grants.find((g) => !before.has(g.src) && g.src.endsWith(':feat'))?.src;
+    const ft = choices?.feat ? R.feats.find((x) => x.slug === choices!.feat!.slug) : null;
+    if (fsrc && ft) await featFollowUp(ft, fsrc);
   }
 
   async function levelDown(i: number) {
@@ -2903,31 +2907,142 @@ ${total < 20 ? '<button type="button" class="cmp-btn" data-padd>+ Add another cl
     if (tools.length) g.tools = tools;
     if (langs.length) g.languages = langs;
     setGrant(sh, g);
+    // The background's feat: its own choices (Magic Initiate spells, Skilled skills) come in the feat dialog next.
+    sh.grants = sh.grants.filter((g2) => g2.src !== 'bgfeat');
+    if (old) sh.spells = sh.spells.filter((sp) => sp.notes !== `${old} feat` && !sp.notes.startsWith(`${old} feat,`));
+    let bgFeat: any = null;
     if (x.feat) {
-      const f = R.feats.find((f) => f.name.toLowerCase() === String(x.feat).toLowerCase() && f.rs === x.rs) ?? R.feats.find((f) => f.name.toLowerCase() === String(x.feat).toLowerCase());
-      addFeature(f?.name ?? x.feat, `${x.name} (background feat)`, f?.t ?? '');
+      const fname = String(x.feat).replace(/\s*\(.*\)\s*$/, '').toLowerCase();
+      const f = R.feats.find((f) => f.name.toLowerCase() === fname && f.rs === x.rs) ?? R.feats.find((f) => f.name.toLowerCase() === fname);
+      const fc = f ? featChoices(f.t ?? '', String(x.feat)) : null;
+      if (f && fc && (fc.skills || fc.expertise || fc.save || fc.spells)) bgFeat = f;
+      else addFeature(f?.name ?? x.feat, `${x.name} (background feat)`, f?.t ?? '');
     }
     changed(true);
     status(`Background: ${x.name}`);
+    if (bgFeat) await chooseFeat(bgFeat, { src: 'bgfeat', source: `${x.name} (background feat)`, preset: String(x.feat), note: `${x.name} feat` });
   }
 
-  async function chooseFeat(f: any) {
+  /**
+   * The choices inside a feat (src/lib/sheet5e.ts featChoices): skills (Skilled), Expertise (Skill Expert), the saving
+   * throw of the raised ability (Resilient) and spells (Magic Initiate, Fey Touched…). Drawn into `wrap`; `check` says
+   * what is missing, `apply` adds them to the feat's grant and the spell list. Null when the feat asks for nothing.
+   */
+  function featExtras(wrap: HTMLElement, f: any, preset = '') {
+    const c = featChoices(String(f?.t ?? ''), preset);
+    if (!c.skills && !c.expertise && !c.save && !c.spells) return null;
+    const R = rulesCache;
+    const box = document.createElement('div');
+    box.className = 's5-lvl';
+    const hasSk = (k: string) => sh.skills[k] > 0 || !!d.granted.skills[k];
+    const html: string[] = [];
+    if (c.skills)
+      html.push(`<fieldset class="s5-fs"><legend>Skills: choose ${c.skills}</legend><div class="s5-skillpick">${SKILLS.map(([k, n]) => `<label class="cs-check"><input type="checkbox" data-fsk value="${k}"${hasSk(k) ? ' disabled' : ''} /><span>${esc(n)}${hasSk(k) ? ' (have)' : ''}</span></label>`).join('')}</div>${/tools?/i.test(f.t ?? '') && c.skills > 1 ? '<p class="cs-hint">A tool instead of a skill: write it on the Tools line (Features tab).</p>' : ''}</fieldset>`);
+    if (c.expertise)
+      html.push(`<fieldset class="s5-fs"><legend>Expertise: choose ${c.expertise} proficient skill</legend><div class="s5-skillpick">${SKILLS.map(([k, n]) => `<label class="cs-check"><input type="checkbox" data-fex value="${k}" /><span>${esc(n)}</span></label>`).join('')}</div></fieldset>`);
+    const sp = c.spells;
+    const lists = sp?.lists.length ? sp.lists : [];
+    if (sp) {
+      if (lists.length > 1) html.push(`<label class="cs-hf s5-dlgf"><select data-flist>${lists.map((l) => `<option value="${l}">${esc(l[0].toUpperCase() + l.slice(1))}</option>`).join('')}</select><span>Spell list</span></label>`);
+      if (sp.ability) html.push(`<label class="cs-hf s5-dlgf">${abSel('fsab', ['int', 'wis', 'cha'], 'Choose…')}<span>Spellcasting ability for these spells</span></label>`);
+      for (let i = 0; i < sp.cantrips; i++) html.push(`<label class="cs-hf s5-dlgf"><select data-fsp="0"></select><span>Cantrip ${sp.cantrips > 1 ? i + 1 : ''}</span></label>`);
+      for (let i = 0; i < sp.level1; i++) html.push(`<label class="cs-hf s5-dlgf"><select data-fsp="1"></select><span>1st-level spell${sp.schools.length ? ` (${esc(sp.schools.join(' or '))})` : ''}</span></label>`);
+      if (sp.fixed.length) html.push(`<p><b>You also learn:</b> ${esc(sp.fixed.join(', '))}</p>`);
+    }
+    box.innerHTML = html.join('');
+    wrap.append(box);
+    const spellsFor = (level: number) => {
+      const list = box.querySelector<HTMLSelectElement>('[data-flist]')?.value ?? lists[0] ?? '';
+      const pool = (R?.spells ?? []).filter((x: any) => (x.level ?? 0) === level && (!list || (x.classes ?? []).some((cl: string) => base(cl) === list)) && (!sp?.schools.length || sp.schools.some((sc) => sc.toLowerCase() === String(x.school ?? '').toLowerCase())));
+      const mine = pool.filter((x: any) => x.rs === sh.ruleset);
+      return (mine.length ? mine : pool).sort((a: any, b: any) => a.name.localeCompare(b.name));
+    };
+    const fill = () =>
+      box.querySelectorAll<HTMLSelectElement>('[data-fsp]').forEach((sel) => {
+        const keep = sel.value;
+        sel.innerHTML = `<option value="">Choose…</option>${spellsFor(Number(sel.dataset.fsp)).map((x: any) => `<option value="${esc(x.slug)}"${x.slug === keep ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}`;
+      });
+    fill();
+    box.querySelector('[data-flist]')?.addEventListener('change', fill);
+    // Expertise: only skills proficient now, or ticked above.
+    const syncEx = () =>
+      box.querySelectorAll<HTMLInputElement>('[data-fex]').forEach((x) => {
+        const ok = hasSk(x.value) || !!box.querySelector<HTMLInputElement>(`[data-fsk][value="${x.value}"]:checked`);
+        const expert = sh.skills[x.value] === 2 || d.granted.skills[x.value]?.expert;
+        x.disabled = !ok || !!expert;
+        if (x.disabled) x.checked = false;
+        x.closest('label')?.classList.toggle('is-off', x.disabled);
+      });
+    box.addEventListener('change', syncEx);
+    syncEx();
+    const vals = (sel: string) => [...box.querySelectorAll<HTMLInputElement>(sel)].map((x) => x.value);
+    return {
+      check(): string | null {
+        if (c.skills && vals('[data-fsk]:checked').length !== c.skills) return `Choose ${c.skills} skill${c.skills > 1 ? 's' : ''}.`;
+        if (c.expertise && vals('[data-fex]:checked').length !== c.expertise) return 'Choose a skill for Expertise.';
+        if (sp?.ability && !pickAb(box, 'fsab')) return 'Choose the spellcasting ability for these spells.';
+        const picks = [...box.querySelectorAll<HTMLSelectElement>('[data-fsp]')].map((x) => x.value);
+        if (picks.some((v) => !v)) return 'Choose each spell.';
+        if (new Set(picks).size < picks.length) return 'Choose different spells.';
+        return null;
+      },
+      apply(g: Grant, source: string, raised?: Ab | '') {
+        const sk = vals('[data-fsk]:checked');
+        if (sk.length) g.skills = [...(g.skills ?? []), ...sk];
+        const ex = vals('[data-fex]:checked');
+        if (ex.length) g.expertise = [...(g.expertise ?? []), ...ex];
+        if (c.save && raised) g.saves = [...(g.saves ?? []), raised];
+        if (!sp) return;
+        const abl = pickAb(box, 'fsab');
+        const note = `${source}${abl ? `, ${AB_NAME[abl]}` : ''}`;
+        const add = (x: any) => {
+          if (x && !sh.spells.some((y) => y.slug === x.slug)) sh.spells.push({ name: x.name, slug: x.slug, level: x.level ?? 0, cls: f.name, prepared: true, notes: note });
+        };
+        box.querySelectorAll<HTMLSelectElement>('[data-fsp]').forEach((sel) => add((R?.spells ?? []).find((x: any) => x.slug === sel.value)));
+        for (const n of sp.fixed) {
+          const all = (R?.spells ?? []).filter((x: any) => x.name.toLowerCase() === n.toLowerCase());
+          add(all.find((x: any) => x.rs === sh.ruleset) ?? all[0]);
+        }
+      },
+    };
+  }
+
+  /** `o.src`: the grant's id (default feat:<slug>); `o.source`: where the feature says it came from; `o.preset`: "Magic Initiate (Cleric)". */
+  async function chooseFeat(f: any, o: { src?: string; source?: string; preset?: string; note?: string } = {}) {
+    await getRules();
     const wrap = document.createElement('div');
     const fa = featAbBox(wrap, f);
     if (fa) abPreview(wrap, () => (fa.asi ? [[pickAb(wrap, 'fa1'), 1], [pickAb(wrap, 'fa2'), 1]] : [[pickAb(wrap, 'fa1'), fa.n]]));
+    const ex = featExtras(wrap, f, o.preset);
     const have = sh.grants.filter((g) => g.src === `feat:${f.slug}` || g.src.startsWith(`feat:${f.slug}:`)).length;
-    if (have && !f.repeatable) wrap.insertAdjacentHTML('afterbegin', '<p class="cs-dlg-err">Already on the sheet, and this feat cannot be taken twice.</p>');
+    if (have && !f.repeatable && !o.src) wrap.insertAdjacentHTML('afterbegin', '<p class="cs-dlg-err">Already on the sheet, and this feat cannot be taken twice.</p>');
     let ab: Partial<Record<Ab, number>> = {};
     const ok = await ask(root, `Feat: ${f.name}`, wrap, 'Add the feat', async () => {
       const [r, err] = featAbOf(wrap, fa);
       ab = r;
-      return err;
+      return err ?? ex?.check() ?? null;
     });
     if (!ok) return;
-    setGrant(sh, { src: have ? `feat:${f.slug}:${have + 1}` : `feat:${f.slug}`, label: f.name, ...(Object.keys(ab).length ? { ab } : {}) });
-    sh.features.push({ name: f.name, source: `Feat${f.source ? `, ${f.source}` : ''}`, text: f.t ?? '', uses: '' });
+    const source = o.source ?? `Feat${f.source ? `, ${f.source}` : ''}`;
+    const g: Grant = { src: o.src ?? (have ? `feat:${f.slug}:${have + 1}` : `feat:${f.slug}`), label: f.name, ...(Object.keys(ab).length ? { ab } : {}) };
+    ex?.apply(g, o.note ?? f.name, fa && !fa.asi ? pickAb(wrap, 'fa1') : '');
+    setGrant(sh, g);
+    if (!sh.features.some((x) => x.name === f.name && x.source === source)) sh.features.push({ name: f.name, source, text: f.t ?? '', uses: '' });
     changed(true);
     status(`Added ${f.name}`);
+  }
+
+  /** After a level-up that took a feat: its own choices (skills, spells…), added to that level's feat grant. */
+  async function featFollowUp(f: any, src: string) {
+    const wrap = document.createElement('div');
+    const ex = featExtras(wrap, f);
+    if (!ex) return;
+    const ok = await ask(root, `Feat: ${f.name}: its choices`, wrap, 'Apply', async () => ex.check());
+    if (!ok) return;
+    const g = sh.grants.find((x) => x.src === src);
+    if (!g) return;
+    ex.apply(g, f.name, (Object.keys(g.ab ?? {})[0] ?? '') as Ab | '');
+    changed(true);
   }
 
   async function addFeatures() {

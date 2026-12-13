@@ -428,3 +428,19 @@ test('spells picked while there is room start prepared', async () => {
   s.spells = [1, 2, 3, 4].map((i) => ({ name: `S${i}`, slug: '', level: 1, cls: 'Wizard', prepared: true, notes: '' }));
   assert.equal(roomToPrepare(s, [wiz], 'Wizard', 1), false);
 });
+
+test('feat choices read from the feat text', async () => {
+  const { featChoices, expertiseOf, featAbility } = await import('../src/lib/sheet5e.ts');
+  assert.equal(featChoices('You gain proficiency in any combination of three skills or tools of your choice.').skills, 3);
+  const mi = featChoices('You gain the following benefits. Two Cantrips. You learn two cantrips of your choice from the Cleric, Druid, or Wizard spell list. Intelligence, Wisdom, or Charisma is your spellcasting ability for this feat\'s spells. Level 1 Spell. Choose a level 1 spell from the same list.');
+  assert.deepEqual(mi.spells, { lists: ['cleric', 'druid', 'wizard'], cantrips: 2, level1: 1, schools: [], fixed: [], ability: true });
+  assert.deepEqual(featChoices('Two Cantrips. You learn two cantrips of your choice from the Cleric, Druid, or Wizard spell list.', 'Magic Initiate (Cleric)').spells?.lists, ['cleric']);
+  const ft = featChoices('You learn the Misty Step spell and one 1st-level spell of your choice. The 1st-level spell must be from the Divination or Enchantment school of magic.');
+  assert.deepEqual([ft.spells?.fixed, ft.spells?.level1, ft.spells?.schools], [['Misty Step'], 1, ['Divination', 'Enchantment']]);
+  const se = featChoices('You gain proficiency in one skill of your choice. Choose one skill in which you have proficiency. You gain expertise with that skill.');
+  assert.deepEqual([se.skills, se.expertise], [1, 1]);
+  assert.equal(featChoices('Increase the chosen ability score by 1. You gain proficiency in saving throws using the chosen ability.').save, true);
+  assert.equal(featAbility('Increase the chosen ability score by 1, to a maximum of 20.')?.from.length, 6);
+  assert.deepEqual(expertiseOf([{ n: 'Scholar', t: 'Choose one of the following skills in which you have proficiency: Arcana, History, Investigation, Medicine, Nature, or Religion. You have Expertise in the chosen skill.' }]), { expertise: 1, expertiseFrom: ['Arcana', 'History', 'Investigation', 'Medicine', 'Nature', 'Religion'] });
+  assert.deepEqual(expertiseOf([{ n: 'Expertise', t: 'two of your skill proficiencies' }]), { expertise: 2, expertiseFrom: [] });
+});
