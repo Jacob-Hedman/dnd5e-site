@@ -313,7 +313,11 @@ for (const r of all('SELECT * FROM species ORDER BY name, ruleset')) {
 for (const r of all('SELECT * FROM background ORDER BY name, ruleset')) {
   put(
     'background',
-    { ...base(r), skills: r.skills, tools: r.tools, languages: r.languages, ability_options: r.ability_options, feat: r.feat },
+    {
+      ...base(r), skills: r.skills, tools: r.tools, languages: r.languages, ability_options: r.ability_options, feat: r.feat,
+      // Starting equipment as written: the 2024 "Choose A or B: (A) …; or (B) 50 GP", or the 2014 "Equipment:" line.
+      equipment: data(r).equipment_options?.[0]?.desc ?? (String(r.text_md ?? '').match(/\*\*Equipment:?\*\*:?\s*([^\n]+)/i)?.[1] ?? null),
+    },
     { sub: [r.skills, r.feat ? `Feat: ${r.feat}` : null].filter(Boolean).join(' · ') },
   );
 }
@@ -514,3 +518,7 @@ writeFileSync(
 );
 console.log(sections.map((s) => `${s.kind.padEnd(13)} ${String(s.count).padStart(5)}  (2014 ${s.r2014}, 2024 ${s.r2024})`).join('\n'));
 console.log(`${search.length} entries, ${sources.length} sources`);
+
+// Starting equipment, background tool choices and 2014 race languages from the SRD source files (src/data/kits.json).
+process.argv[2] = DB;
+await import('./build-kits.mjs');

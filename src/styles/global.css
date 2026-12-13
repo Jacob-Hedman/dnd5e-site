@@ -816,6 +816,7 @@
   .cs-dlg menu { display: flex; justify-content: flex-end; gap: 8px; padding: 0; margin: 14px 0 0; }
   .cs-dlg .cs-hf { margin: 8px 0; }
   .cs-dlg input { font: 400 16px var(--font-sans); border: 0; border-bottom: 1px solid #000; padding: 4px 0; width: 100%; }
+  .cs-dlg select { max-width: 100%; }
   .cs-dlg input.is-error { border-bottom: 2px solid var(--color-red); }
   .cs-dlg .is-shake { animation: shake .28s steps(1) both; }
   @keyframes shake { 25% { transform: translateX(6px); } 50% { transform: translateX(-4px); } 75% { transform: translateX(3px); } }

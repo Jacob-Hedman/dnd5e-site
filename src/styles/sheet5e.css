@@ -460,3 +460,14 @@ output.is-typed { text-decoration: underline wavy #b07d00; text-underline-offset
 .cs-cx-list button.s5-tipb > * { grid-column: auto; }
 /* Room under the last row so the always-visible Save button never covers it. */
 .cs-wrap[data-sheet5e] { padding-bottom: 76px; }
+/* Codex class levels: a number changed with +1 / −1 */
+.s5-lvn { display: inline-block; min-width: 2em; text-align: center; font-weight: 800; }
+/* Starting equipment dialog */
+.s5-kit { margin: 10px 0; }
+.s5-kitg { margin: 6px 0 10px; }
+.s5-kitg + .s5-kitg { border-top: 1px dashed var(--color-soft); padding-top: 6px; }
+.s5-kito { display: flex; align-items: flex-start; gap: 6px; margin: 4px 0; }
+.s5-kito input[hidden] { display: none; }
+.s5-kitsel { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 6px 24px; }
+.s5-kitsel select { max-width: 100%; }
+.s5-mastery small { color: var(--color-faint); }
