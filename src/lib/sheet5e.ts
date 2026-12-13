@@ -951,6 +951,16 @@ export function spellLimits(sh: Sheet, classes: RClass[]): SpellLimit[] {
     });
 }
 
+/**
+ * Whether a newly added spell of `level` for class `cls` should start prepared: a leveled spell is ticked while the
+ * class still has room under its prepared (or known) limit, so picking spells also fills the prepared count.
+ */
+export function roomToPrepare(sh: Sheet, classes: RClass[], cls: string, level: number): boolean {
+  if (!level) return false;
+  const l = spellLimits(sh, classes).find((x) => x.cls === cls);
+  return !!l && l.leveled != null && l.haveLeveled < l.leveled;
+}
+
 // ---------------------------------------------------------------------------- class resources
 
 export interface Resource { key: string; label: string; value: string; max: number; used: number; rest: 'short' | 'long' | '' }

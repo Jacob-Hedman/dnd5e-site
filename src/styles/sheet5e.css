@@ -133,7 +133,8 @@ tr:hover td .s5-fxb, td .s5-fxb:focus-visible { opacity: 1; }
 .cs-toast .cs-die.is-1 { background: var(--color-red); }
 .cs-tags .s5-fxtag { max-width: 22em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Play mode: read and roll; the fields that build the numbers wait in Edit mode */
-.is-play .s5-edit, .is-play .s5-x, .is-play .s5-lvb { display: none !important; }
+/* +1 / −1 stay in Play: levelling up is building, and the Build tab is where players look for it. */
+.is-play .s5-edit, .is-play .s5-x { display: none !important; }
 .is-play .s5-sheet :is(input:not([type=checkbox]), select, textarea) { border-color: transparent; background-color: transparent; }
 .is-play .s5-sheet :is(input:not([type=checkbox]), select, textarea):hover { border-color: var(--color-soft); }
 .is-play .s5-sheet :is(input:not([type=checkbox]), select, textarea):focus { border-color: #000; background-color: #fff; }
@@ -453,3 +454,9 @@ output.is-typed { text-decoration: underline wavy #b07d00; text-underline-offset
 .s5-abil td.s5-base input { width: 3.2em; text-align: center; font-weight: 700; }
 .is-play .s5-sheet .s5-abil td.s5-base input { border-color: var(--color-soft, #999); background-color: #fff; }
 .s5-abil td.s5-sc[data-focus] { cursor: pointer; }
+/* Pickers: the ⓘ beside each choice keeps its round look (the list's row-button style is not for it). */
+.cs-cx-list button.s5-tipb { display: inline-grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 1.5px solid currentColor; border-radius: 50%; background: none; font: italic 700 12px/1 Georgia, serif; }
+.cs-cx-list button.s5-tipb::before { content: none; }
+.cs-cx-list button.s5-tipb > * { grid-column: auto; }
+/* Room under the last row so the always-visible Save button never covers it. */
+.cs-wrap[data-sheet5e] { padding-bottom: 76px; }

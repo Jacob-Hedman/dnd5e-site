@@ -12,7 +12,7 @@
 import { highlightRules } from '../lib/rules-core';
 import {
   ABILITIES, AB_NAME, SKILLS, SKILL_BY_NAME, normalize, derive, signed, itemFromCodex,
-  casterOf, optionLimits, planLevel, applyLevel, splitOptions, backgroundSkills, SPECIES_SKIP, removeLevel, featAbility, prereqProblems, speciesBonuses, setGrant, spellLimits, resources, restResources, granted, fxFor, fxKeys, magicItemFromCodex,
+  casterOf, optionLimits, planLevel, applyLevel, splitOptions, backgroundSkills, SPECIES_SKIP, removeLevel, featAbility, prereqProblems, speciesBonuses, setGrant, spellLimits, roomToPrepare, resources, restResources, granted, fxFor, fxKeys, magicItemFromCodex,
   type Sheet, type Derived, type Feature, type Effect, type EffMod, type Item, type Attack, type Ab, type Grant, type RClass, type RSub,
 } from '../lib/sheet5e';
 import { gi } from '../lib/gameicons';
@@ -706,10 +706,10 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
     type Left = { tab: string; sec: string; text: string; fix: string; warn?: boolean };
     const left: Left[] = [];
     if (!sh.header.name.trim()) left.push({ tab: 'build', sec: 'Identity', text: 'Name your character.', fix: btn('Type a name', go('build', 'header.name')) });
+    if (ABILITIES.every((a) => sh.abilities[a].base === 10)) left.push({ tab: 'abilities', sec: 'Abilities & skills', text: 'Type your six ability scores: rolled, point buy, or the standard array 15, 14, 13, 12, 10, 8.', fix: btn('Enter scores', go('abilities', 'abilities.str.base')) });
     if (!sh.species.name) left.push({ tab: 'build', sec: 'Identity', text: 'Choose a race: it gives speed, senses, traits and often skills or languages.', fix: btn('Choose a race', 'data-pick="species"') });
     if (!sh.background.name) left.push({ tab: 'build', sec: 'Identity', text: `Choose a background: it gives two skills and a tool or language${sh.ruleset === '2024' ? ', plus ability increases and a feat' : ''}.`, fix: btn('Choose a background', 'data-pick="background"') });
     if (!sh.classes.length) left.push({ tab: 'build', sec: 'Classes', text: 'Choose a class: it sets your hit points, proficiencies and features.', fix: btn('Choose a class', 'data-pick="class"') });
-    if (ABILITIES.every((a) => sh.abilities[a].base === 10)) left.push({ tab: 'abilities', sec: 'Abilities & skills', text: 'Type your six ability scores: rolled, point buy, or the standard array 15, 14, 13, 12, 10, 8.', fix: btn('Enter scores', go('abilities', 'abilities.str.base')) });
     if (rulesCache) {
       const R = rulesCache;
       sh.classes.forEach((c, i) => {
@@ -2211,7 +2211,14 @@ ${total < 20 ? '<button type="button" class="cmp-btn" data-padd>+ Add another cl
       .join(' · ');
     const lvls = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
     const canCast = (l: number) => l === 0 || l <= top;
-    let on = new Set(lvls.filter((l) => !casters.length || canCast(l)));
+    const defaultOn = lvls.filter((l) => !casters.length || canCast(l));
+    let on = new Set(defaultOn);
+    const paintLvls = () =>
+      wrap.querySelectorAll<HTMLElement>('[data-lv]').forEach((b) => {
+        const isOn = b.dataset.lv === 'all' ? on.size === defaultOn.length && defaultOn.every((l) => on.has(l)) : on.has(Number(b.dataset.lv));
+        b.classList.toggle('is-on', isOn);
+        b.setAttribute('aria-pressed', String(isOn));
+      });
     let cls = casters.length ? 'mine' : 'any';
     let mode = start;
     // "Other": class options you pick and keep (invocations, maneuvers, infusions, disciplines, blood curses, mutagens…).
@@ -2238,8 +2245,8 @@ ${total < 20 ? '<button type="button" class="cmp-btn" data-padd>+ Add another cl
     wrap.innerHTML = `<div class="s5-ptabs" role="tablist"><button type="button" role="tab" data-mode-tab="spells" aria-selected="${mode === 'spells'}">Spells</button><button type="button" role="tab" data-mode-tab="other" aria-selected="${mode === 'other'}" title="Class options that aren’t spells: fighting styles, metamagic, invocations, maneuvers, runes, infusions, disciplines, blood curses, mutagens…">Other</button></div>
 <p class="cs-hint" data-for="other">Class options you pick and keep: fighting styles, metamagic, eldritch invocations, Battle Master maneuvers, Rune Knight runes, artificer infusions, elemental disciplines, blood curses, crimson rites and mutagens. They go under Talents.${oLine ? ` Still to pick: ${oLine}.` : ''}</p>
 <label class="cs-check" data-for="other"><input type="checkbox" data-qual checked /><span>Only what my classes, subclasses and levels allow</span></label>
-<div data-for="spells">${limLine ? `<p class="cs-hint">Still to pick: ${limLine}.</p>` : ''}</div>
-<div class="s5-cats" role="group" aria-label="Spell level" data-lvls data-for="spells">${lvls.map((l) => `<button type="button" class="s5-cat${on.has(l) ? ' is-on' : ''}" data-lv="${l}" aria-pressed="${on.has(l)}"${casters.length && !canCast(l) ? ' title="Above your spell slots"' : ''}>${l ? ord(l) : 'Cantrips'}</button>`).join('')}</div>
+<div data-for="spells">${limLine ? `<p class="cs-hint" data-left>Still to pick: ${limLine}.</p>` : ''}</div>
+<div class="s5-cats" role="group" aria-label="Spell level" data-lvls data-for="spells"><button type="button" class="s5-cat" data-lv="all" aria-pressed="false" title="Every level you can cast">All</button>${lvls.map((l) => `<button type="button" class="s5-cat${on.has(l) ? ' is-on' : ''}" data-lv="${l}" aria-pressed="${on.has(l)}"${casters.length && !canCast(l) ? ' title="Above your spell slots"' : ''}>${l ? ord(l) : 'Cantrips'}</button>`).join('')}</div>
 <div class="cs-cx s5-spf"><input type="search" placeholder="Search spells" aria-label="Search spells" data-q />
 <select data-cls aria-label="Class list"><option value="mine"${cls === 'mine' ? ' selected' : ''}>My classes’ lists</option>${casters.map((c) => `<option value="${esc(base(c.slug))}">${esc(c.name)} list</option>`).join('')}<option value="any"${cls === 'any' ? ' selected' : ''}>Every class</option></select>
 <select data-school data-for="spells" aria-label="School"><option value="">Any school</option>${[...new Set(R.spells.map((x: any) => x.school).filter(Boolean))].sort().map((x) => `<option>${esc(String(x))}</option>`).join('')}</select>
@@ -2307,7 +2314,34 @@ ${total < 20 ? '<button type="button" class="cmp-btn" data-padd>+ Add another cl
         : '<li class="s5-empty">No spells match. Turn on more levels above, or choose “Every class”.</li>';
     };
     const okBtn = root.querySelector<HTMLButtonElement>('[data-dlg] [data-dlg-ok]')!;
+    // "Still to pick" counts down as spells are selected, and says when a selection goes over.
+    const leftEl = wrap.querySelector<HTMLElement>('[data-left]');
+    const paintLeft = () => {
+      if (!leftEl) return;
+      const sel = [...picked.values()].filter((x) => x.level !== undefined);
+      const forCls = (name: string) => {
+        const c = casters.find((cc) => cc.name === name);
+        return sel.filter((x) => casters.length < 2 || (x.classes ?? []).some((s2: string) => base(s2) === base(c?.slug ?? '')));
+      };
+      const word = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+      const part = (max: number | null, have: number, add: number, one: string, many: string, book = false) => {
+        if (max == null) return '';
+        const left = max - have - add;
+        if (left < 0 && book) return `${word(max - have, 'spell', 'spells')} to prepare (${left === -1 ? 'the other one goes' : `the other ${-left} go`} in your spellbook, unprepared)`;
+        return left >= 0 ? `${word(left, one, many)} left` : `<span class="s5-over">${word(-left, one, many)} too many</span>`;
+      };
+      leftEl.innerHTML = `Still to pick: ${lims
+        .map((l) => {
+          const mine2 = forCls(l.cls);
+          const c0 = mine2.filter((x) => !x.level).length;
+          const c1 = mine2.filter((x) => x.level).length;
+          const parts = [part(l.cantrips, l.haveCantrips, c0, 'cantrip', 'cantrips'), part(l.leveled, l.haveLeveled, c1, l.mode === 'known' ? 'spell known' : 'prepared spell', l.mode === 'known' ? 'spells known' : 'prepared spells', l.mode === 'spellbook')].filter(Boolean);
+          return `<b>${esc(l.cls)}</b>: ${parts.join(', ')}`;
+        })
+        .join(' · ')}.`;
+    };
     const sync = () => {
+      paintLeft();
       okBtn.textContent = picked.size ? `Add ${picked.size} to the sheet` : 'Add to the sheet';
       okBtn.disabled = !picked.size;
       addedEl.hidden = !picked.size;
@@ -2321,13 +2355,19 @@ ${total < 20 ? '<button type="button" class="cmp-btn" data-padd>+ Add another cl
         paintMode();
         return show();
       }
+      // A level button shows that level alone (tap it again, or All, for every level you can cast);
+      // Ctrl/Cmd/Shift-click adds or removes one level from what is shown.
       const lb = t.closest<HTMLElement>('[data-lv]');
       if (lb) {
-        const l = Number(lb.dataset.lv);
-        if (on.has(l)) on.delete(l);
-        else on.add(l);
-        lb.classList.toggle('is-on', on.has(l));
-        lb.setAttribute('aria-pressed', String(on.has(l)));
+        const v = lb.dataset.lv!;
+        const l = Number(v);
+        const solo = on.size === 1 && on.has(l);
+        if (v === 'all' || solo) on = new Set(defaultOn);
+        else if ((e as MouseEvent).ctrlKey || (e as MouseEvent).metaKey || (e as MouseEvent).shiftKey) {
+          if (on.has(l) && on.size > 1) on.delete(l);
+          else on.add(l);
+        } else on = new Set([l]);
+        paintLvls();
         return show();
       }
       const k = t.closest<HTMLElement>('[data-tog]')?.dataset.tog ?? (t.closest('.s5-iacts, .s5-added') ? null : t.closest<HTMLElement>('.s5-irow:not(.is-have)')?.dataset.key);
@@ -2344,6 +2384,7 @@ ${total < 20 ? '<button type="button" class="cmp-btn" data-padd>+ Add another cl
     qual.addEventListener('change', show);
     selSchool.addEventListener('change', show);
     paintMode();
+    paintLvls();
     selCls.addEventListener('change', () => ((cls = selCls.value), show()));
     show();
     const pending = ask(root, 'Add spells and class options', wrap, 'Add to the sheet');
@@ -2357,7 +2398,7 @@ ${total < 20 ? '<button type="button" class="cmp-btn" data-padd>+ Add another cl
           continue;
         }
         const c = sh.classes.find((cc) => x.classes?.some((s2: string) => base(s2) === base(cc.slug || cc.name.toLowerCase())));
-        sh.spells.push({ name: x.name, slug: x.slug, level: x.level ?? 0, cls: c?.name ?? '', prepared: false, notes: '' });
+        sh.spells.push({ name: x.name, slug: x.slug, level: x.level ?? 0, cls: c?.name ?? '', prepared: roomToPrepare(sh, R.classes, c?.name ?? '', x.level ?? 0), notes: '' });
       }
       changed(true);
       status(`Added ${picked.size}`);
@@ -2464,7 +2505,7 @@ ${total < 20 ? '<button type="button" class="cmp-btn" data-padd>+ Add another cl
     }
     if (kind === 'spell') {
       const cls = sh.classes.find((c) => x.classes.some((s: string) => base(s) === base(c.slug || c.name.toLowerCase())));
-      sh.spells.push({ name: x.name, slug: x.slug, level: x.level ?? 0, cls: cls?.name ?? '', prepared: false, notes: '' });
+      sh.spells.push({ name: x.name, slug: x.slug, level: x.level ?? 0, cls: cls?.name ?? '', prepared: roomToPrepare(sh, R.classes, cls?.name ?? '', x.level ?? 0), notes: '' });
     }
     if (kind === 'weapon' || kind === 'equipment') {
       const { item, attack } = itemFromCodex(x);
