@@ -217,7 +217,8 @@ export function renderPrint(sh: Sheet, d: Derived, res: Resource[], o: PrintOpts
   <div><dt>Armor</dt><dd>${esc(join(sh.profs.armor, g.armor) || '—')}</dd></div>
   <div><dt>Weapons</dt><dd>${esc(join(sh.profs.weapons, g.weapons) || '—')}</dd></div>
   <div><dt>Tools</dt><dd>${esc(join(sh.profs.tools, g.tools) || '—')}</dd></div>
-  <div><dt>Languages</dt><dd>${esc(langs || '—')}</dd></div></dl></section>`;
+  <div><dt>Languages</dt><dd>${esc(langs || '—')}</dd></div>${sh.masteries.length ? `
+  <div><dt>Weapon mastery</dt><dd>${esc(sh.masteries.join(', '))}</dd></div>` : ''}</dl></section>`;
 
   const inv = sh.inventory;
   const att = inv.filter((i) => i.attune && i.attuned);
