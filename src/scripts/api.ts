@@ -31,7 +31,11 @@ async function call(method: string, url: string, body?: unknown, pin?: string, k
   const headers: Record<string, string> = {};
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (pin) headers['X-Character-Pin'] = pin;
-  const r = await fetch(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), keepalive, credentials: 'same-origin' });
+  const text = body === undefined ? undefined : JSON.stringify(body);
+  // Browsers refuse a keepalive request over 64 KB outright, so a big sheet is sent as a normal request
+  // (the page's local backup covers it if the tab closes first).
+  if (keepalive && text && new Blob([text]).size > 60_000) keepalive = false;
+  const r = await fetch(url, { method, headers, body: text, keepalive, credentials: 'same-origin' });
   const type = r.headers.get('Content-Type') ?? '';
   if (!type.includes('application/json')) {
     throw new ApiError(r.status, r.status === 401 ? 'Signed out: reload the page to sign in again.' : `The library is unavailable (${r.status}).`);

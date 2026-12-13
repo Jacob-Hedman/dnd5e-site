@@ -435,3 +435,17 @@ output.is-typed { text-decoration: underline wavy #b07d00; text-underline-offset
 .s5-tipb { width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid currentColor; background: none; font: italic 700 12px/1 Georgia, serif; cursor: help; padding: 0; margin-right: 6px; flex: none; }
 .s5-iacts { display: flex; align-items: center; }
 .s5-prow { display: flex; align-items: center; } .s5-prow > button:not(.s5-tipb) { flex: 1; min-width: 0; } .s5-prow > .s5-tipb { margin-left: 4px; }
+
+/* The save button: always on screen, bottom right, while scrolling. Says whether everything is saved;
+   pressing it saves at once (src/scripts/sheet5e.ts syncSave). */
+.s5-savebtn { position: fixed; right: max(16px, env(safe-area-inset-right, 0px)); bottom: max(16px, env(safe-area-inset-bottom, 0px)); z-index: 60; min-width: 9.5rem; padding: 12px 18px; border: 3px solid #000; background: #fff; color: #000; font: 700 13px var(--font-mono); text-transform: uppercase; letter-spacing: .05em; cursor: pointer; box-shadow: 4px 4px 0 #000; transition: transform .1s; }
+.s5-savebtn[hidden] { display: none; }
+.s5-savebtn:active { transform: translate(2px, 2px); box-shadow: 2px 2px 0 #000; }
+.s5-savebtn:focus-visible { outline: 3px solid var(--color-red); outline-offset: 2px; }
+.s5-savebtn[data-state="saved"] { background: var(--cs-green, #00b35a); color: #fff; }
+.s5-savebtn[data-state="dirty"] { background: var(--color-red); color: #fff; box-shadow: 4px 4px 0 #000; }
+.s5-savebtn[data-state="saving"] { background: #000; color: #fff; cursor: progress; }
+.s5-savebtn[data-state="error"] { background: #fff; color: var(--color-red-ink); border-color: var(--color-red-ink); box-shadow: 4px 4px 0 var(--color-red-ink); }
+/* Keep the roll toast clear of the button on phones. */
+@media (max-width: 640px) { .cs-wrap .cs-toast { bottom: 80px; } }
+@media print { .s5-savebtn { display: none !important; } }

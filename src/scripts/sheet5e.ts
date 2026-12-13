@@ -57,9 +57,14 @@ export function initSheet5e() {
   const toastEl = root.querySelector<HTMLElement>('[data-toast]')!;
   const statusEl = root.querySelector<HTMLElement>('[data-status]')!;
   const banner = root.querySelector<HTMLElement>('[data-banner]')!;
+  const saveBtn = root.querySelector<HTMLButtonElement>('[data-savebtn]')!;
+  let lastBad = false;
+  let savedAt = '';
   const status = (t: string, bad = false) => {
     statusEl.textContent = t;
     statusEl.classList.toggle('is-bad', bad);
+    lastBad = bad;
+    syncSave();
   };
 
   let sh: Sheet;
@@ -72,6 +77,75 @@ export function initSheet5e() {
   let conflict = false;
   let timer = 0;
   const dynSig = new Map<string, string>();
+
+  // ------------------------------------------------------------------------------------------ save button
+  /** "14:12" today, else "Dec 9, 14:12". */
+  const stamp = (iso: string) => {
+    const t = new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    return new Date(iso).toDateString() === new Date().toDateString() ? t : `${when(iso)}, ${t}`;
+  };
+  // Always on screen (bottom right): says whether everything is saved, and saves at once when pressed.
+  // States: saved, dirty (unsaved changes), saving, error (the last save failed; pressing retries).
+  function syncSave() {
+    if (!saveBtn) return;
+    const state = !rev || readonly ? 'off' : saving ? 'saving' : conflict || (dirty && lastBad) ? 'error' : dirty ? 'dirty' : 'saved';
+    saveBtn.hidden = state === 'off';
+    saveBtn.dataset.state = state;
+    const [label, title] =
+      state === 'saving' ? ['Saving…', 'Saving to the library']
+      : state === 'error' ? [conflict ? 'Not saved: see above' : 'Not saved: retry', statusEl.textContent ?? '']
+      : state === 'dirty' ? ['Save now', 'Unsaved changes: they save by themselves in a moment, or press to save now']
+      : ['✓ Saved', savedAt ? `Everything is saved (${savedAt})` : 'Everything is saved'];
+    saveBtn.textContent = label;
+    saveBtn.title = title;
+    saveBtn.setAttribute('aria-label', `${label}. ${title}`);
+  }
+  saveBtn?.addEventListener('click', async () => {
+    if (conflict) {
+      banner.hidden = false;
+      return banner.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+    if (saving) return;
+    if (!dirty) return toast(`<b>Saved</b> Everything is in the library${savedAt ? ` (${esc(savedAt)})` : ''}.`, 3000);
+    clearTimeout(timer);
+    await save();
+    if (!dirty && !conflict) toast('<b>Saved</b> Your character is in the library.', 3000);
+  });
+
+  // ------------------------------------------------------------------------------------------ local backup
+  // Unsaved changes are also kept in this browser until the library has them, so a failed save (signed
+  // out, offline, tab closed mid-save) never loses work: the next visit offers them back.
+  const draftKey = `codex5e-draft:${id}`;
+  const keepDraft = () => {
+    try {
+      localStorage.setItem(draftKey, JSON.stringify({ rev, at: new Date().toISOString(), data: sh }));
+    } catch {
+      /* storage full or private mode: the library save still runs */
+    }
+  };
+  const dropDraft = () => {
+    try {
+      localStorage.removeItem(draftKey);
+    } catch {
+      /* nothing kept */
+    }
+  };
+  function offerDraft(r: Loaded) {
+    let dr: { rev: number; at: string; data: any } | null = null;
+    try {
+      dr = JSON.parse(localStorage.getItem(draftKey) ?? 'null');
+    } catch {
+      dr = null;
+    }
+    if (!dr?.data || readonly) return;
+    if (JSON.stringify(normalize(dr.data)) === JSON.stringify(sh)) return dropDraft();
+    banner.hidden = false;
+    banner.innerHTML = `<b>This browser has changes that did not reach the library</b> (made ${esc(stamp(dr.at))}).
+<span class="s5-ban-acts"><button type="button" class="cmp-btn" data-act="draft-drop">Discard them</button><button type="button" class="cmp-btn cs-primary" data-act="draft-use">Restore and save them</button></span>
+<small>${dr.rev === r.rev ? 'The library version is the one they were made on.' : 'The sheet was also saved since; restoring asks which version to keep. History has every saved version.'}</small>`;
+    pendingDraft = dr;
+  }
+  let pendingDraft: { rev: number; at: string; data: any } | null = null;
   // The setup prompt sits above the hero, so a new player sees it first.
   // One box only, even if the sheet script starts twice on this page.
   root.querySelectorAll('.s5-next').forEach((x) => x.remove());
@@ -868,6 +942,7 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
     snapAt = 0;
     dirty = true;
     root.classList.add('is-dirty');
+    keepDraft();
     status(back ? 'Undone. Not saved yet' : 'Redone. Not saved yet');
     draw();
     clearTimeout(timer);
@@ -888,6 +963,7 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
     record();
     dirty = true;
     root.classList.add('is-dirty');
+    keepDraft();
     status('Not saved yet');
     if (redraw) draw();
     else recalc();
@@ -910,10 +986,12 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
       rev = r.rev;
       conflict = false;
       banner.hidden = true;
+      savedAt = stamp(r.updated);
       if (!dirty) {
         root.classList.remove('is-dirty');
+        dropDraft();
         status(`Saved ${when(r.updated)}`);
-      }
+      } else keepDraft();
     } catch (e: any) {
       dirty = true;
       if (e instanceof ApiError && e.status === 409) {
@@ -929,12 +1007,14 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
         applyLock();
         status('Not saved: wrong PIN. Unlock to edit.', true);
       } else {
+        keepDraft();
         status(`Not saved: ${e.message}. Retrying…`, true);
         clearTimeout(timer);
         timer = window.setTimeout(save, 5000);
       }
     } finally {
       saving = false;
+      syncSave();
     }
   }
 
@@ -947,9 +1027,10 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
     if (readonly) status('Read-only: PIN protected. Unlock to edit.');
   }
 
-  function loaded(r: Loaded) {
+  function loaded(r: Loaded, first = false) {
     sh = normalize(r.data);
     rev = r.rev;
+    savedAt = stamp(r.updated);
     locked = r.locked;
     applyLock();
     resetUndo();
@@ -961,6 +1042,7 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
     if (!sh.classes.length && !/^#tab-/.test(location.hash)) setTab('build');
     if (readonly) status('Read-only: PIN protected. Unlock to edit.');
     else status(`Saved ${when(r.updated)}`);
+    if (first) offerDraft(r);
     const addQ = new URLSearchParams(location.search).get('add');
     if (!rulesCache || addQ || new URLSearchParams(location.search).get('guide'))
       rules()
@@ -1548,7 +1630,21 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
       dirty = false;
       banner.hidden = true;
       root.classList.remove('is-dirty');
+      dropDraft();
       loaded(await api.get(id));
+    }
+    if (act === 'draft-use' && pendingDraft) {
+      sh = normalize(pendingDraft.data);
+      pendingDraft = null;
+      banner.hidden = true;
+      changed(true);
+      clearTimeout(timer);
+      return save();
+    }
+    if (act === 'draft-drop') {
+      pendingDraft = null;
+      banner.hidden = true;
+      return dropDraft();
     }
   });
 
@@ -2855,6 +2951,7 @@ ${total < 20 ? '<button type="button" class="cmp-btn" data-padd>+ Add another cl
     try {
       await api.remove(id, getPin(id));
       dirty = false;
+      dropDraft();
       location.href = '/characters/';
     } catch (e: any) {
       status(`Not deleted: ${e.message}`, true);
@@ -2878,6 +2975,10 @@ ${total < 20 ? '<button type="button" class="cmp-btn" data-padd>+ Add another cl
     }
   };
   window.addEventListener('pagehide', flush);
+  // Phones often close or freeze a tab without pagehide: save when the page is hidden too.
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && document.body.contains(root)) flush();
+  });
   document.addEventListener('astro:before-preparation', flush, { once: true });
   window.addEventListener('beforeunload', (e) => {
     if (dirty && document.body.contains(root)) e.preventDefault();
@@ -2890,7 +2991,7 @@ ${total < 20 ? '<button type="button" class="cmp-btn" data-padd>+ Add another cl
   api
     .get(id)
     .then((r) => {
-      loaded(r);
+      loaded(r, true);
       rules()
         .then((R) => {
           rulesCache = R;
