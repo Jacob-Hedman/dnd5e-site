@@ -509,3 +509,18 @@ test('Defense adds 1 AC in armour; Tough and Dwarven Toughness add hit points', 
   s.features = [{ name: 'Fighting Style: Defense', source: 'Fighter 1', text: '', uses: '' }] as any;
   assert.equal(derive(s).ac.total, ac0 + 1);
 });
+
+test('class features that teach languages raise the count', async () => {
+  const { languagesWanted } = await import('../src/lib/sheet5e.ts');
+  const s = sheet({ ruleset: '2024', features: [{ name: "Thieves' Cant", source: 'Rogue 1', text: '' }] });
+  assert.equal(languagesWanted(s, null, null), 5);
+});
+
+test('prices come out of the purse', async () => {
+  const { costCp, payCp } = await import('../src/lib/sheet5e.ts');
+  assert.deepEqual([costCp('10 gp'), costCp('5 sp'), costCp('1,500 gp'), costCp('—')], [1000, 50, 150000, 0]);
+  const m = { cp: 0, sp: 0, ep: 0, gp: 116, pp: 0 };
+  assert.deepEqual(payCp(m, 1000), { cp: 0, sp: 0, ep: 0, gp: 106, pp: 0 });
+  assert.deepEqual(payCp(m, 150), { cp: 0, sp: 5, ep: 0, gp: 114, pp: 0 });
+  assert.equal(payCp(m, 20000), null);
+});

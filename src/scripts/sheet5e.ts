@@ -13,7 +13,7 @@ import { highlightRules } from '../lib/rules-core';
 import {
   ABILITIES, AB_NAME, SKILLS, SKILL_BY_NAME, normalize, derive, signed, itemFromCodex,
   casterOf, optionLimits, planLevel, applyLevel, splitOptions, backgroundSkills, SPECIES_SKIP, removeLevel, featAbility, prereqProblems, speciesBonuses, setGrant, spellLimits, roomToPrepare, lineagesOf, speciesTraits, featChoices, speciesSpeed, speciesSkills, speciesOriginFeat, armorProblems, resources, restResources, granted, fxFor, fxKeys, magicItemFromCodex,
-  hpPerLevelOf, languagesFromText, knownLanguages, languagesWanted, kitFromText, findItem, categoryItems, masteryMax, fightingStyles, STANDARD_LANGUAGES, RARE_LANGUAGES,
+  hpPerLevelOf, costCp, payCp, languagesFromText, knownLanguages, languagesWanted, kitFromText, findItem, categoryItems, masteryMax, fightingStyles, STANDARD_LANGUAGES, RARE_LANGUAGES,
   type Kit, type KitPick, type Sheet, type Derived, type Feature, type Effect, type EffMod, type Item, type Attack, type Ab, type Grant, type RClass, type RSub,
 } from '../lib/sheet5e';
 import { gi } from '../lib/gameicons';
@@ -743,7 +743,7 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
       const bg = R.backgrounds.find((x) => x.slug === sh.background.slug);
       const want = languagesWanted(sh, raceLanguages(race, R), bg?.languages);
       const have = knownLanguages(sh).length;
-      if (want != null && have < want) left.push({ tab: 'features', sec: 'Features & traits', text: `Languages: choose ${want - have} more${sh.ruleset === '2024' && !have ? ' (everyone knows Common plus two)' : ''}.`, fix: btn('Choose languages', 'data-act="langs"') });
+      if (want != null && have < want) left.push({ tab: 'features', sec: 'Features & traits', text: `Languages: choose ${want - have} more${sh.ruleset === '2024' && !have ? (want > 3 ? ' (Common plus two, and what your class or background teaches)' : ' (everyone knows Common plus two)') : ''}.`, fix: btn('Choose languages', 'data-act="langs"') });
       else if (want == null && !have && sh.species.name) left.push({ tab: 'features', sec: 'Features & traits', text: 'Add the languages you know (your race’s page lists them).', fix: btn('Choose languages', 'data-act="langs"') });
     }
     const attN = sh.inventory.filter((i) => i.attuned).length;
@@ -2266,6 +2266,8 @@ ${total < 20 ? '<button type="button" class="cmp-btn" data-padd>+ Add another cl
     const typed = sh.profs.languages.split(/\s*(?:,|;|\n)\s*/).map((x) => x.trim()).filter(Boolean);
     const known = new Set([...fromChoices, ...typed.map((x) => x.toLowerCase())]);
     if (!known.size) known.add('common'); // everyone speaks Common
+    // Languages a class feature teaches outright.
+    for (const l of ["Thieves' Cant", 'Druidic']) if (sh.features.some((f) => f.name.trim().toLowerCase() === l.toLowerCase())) known.add(l.toLowerCase());
     const box = (l: string) => {
       const given = fromChoices.includes(l.toLowerCase());
       return `<label class="cs-check"><input type="checkbox" data-lang value="${esc(l)}"${known.has(l.toLowerCase()) ? ' checked' : ''}${given ? ' disabled' : ''} /><span>${esc(l)}${given ? ' (given)' : ''}</span></label>`;
@@ -2408,11 +2410,26 @@ ${total < 20 ? '<button type="button" class="cmp-btn" data-padd>+ Add another cl
     q.addEventListener('input', show);
     both.addEventListener('change', show);
     show();
-    const pending = ask(root, title, wrap, 'Add to the sheet');
+    // Bought with starting gold: tick to take the prices out of the character's coins.
+    const purse = Object.values(sh.money).some(Boolean);
+    const payEl = document.createElement('p');
+    payEl.className = 's5-pay';
+    if (purse) wrap.append(payEl);
+    const paySync = () => {
+      const due = log.reduce((t, l) => t + costCp(l.x.cost), 0);
+      const on = payEl.querySelector<HTMLInputElement>('[data-pay]')?.checked ?? false;
+      payEl.innerHTML = `<label class="cs-check"><input type="checkbox" data-pay${on ? ' checked' : ''} /><span>Pay for these from my coins</span></label> <small>Cost ${(due / 100).toLocaleString()} gp · you have ${esc(Object.entries(sh.money).filter(([, v]) => v).map(([k, v]) => `${v} ${k}`).join(', '))}</small>`;
+    };
+    if (purse) { paySync(); wrap.addEventListener('click', () => setTimeout(paySync)); }
+    const pending = ask(root, title, wrap, 'Add to the sheet', async () => {
+      if (!payEl.querySelector<HTMLInputElement>('[data-pay]')?.checked) return null;
+      return payCp(sh.money, log.reduce((t, l) => t + costCp(l.x.cost), 0)) ? null : 'Not enough coins for all of these. Untick “Pay” or remove some.';
+    });
     syncOk();
     const ok = await pending;
     okBtn.disabled = false;
     if (ok && log.length) {
+      if (payEl.querySelector<HTMLInputElement>('[data-pay]')?.checked) sh.money = payCp(sh.money, log.reduce((t, l) => t + costCp(l.x.cost), 0)) ?? sh.money;
       for (const l of log) apply(l.x);
       changed();
       status(`Added ${log.length} item${log.length > 1 ? 's' : ''}`);
