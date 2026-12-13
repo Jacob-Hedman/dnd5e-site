@@ -663,11 +663,28 @@ export interface LevelUp {
   boon: boolean;
   /** Skills this level's Expertise feature doubles (0 when none). */
   expertise: number;
+  /** The skills that Expertise may go to, when the feature names them (Wizard Scholar); empty = any proficient skill. */
+  expertiseFrom: string[];
   skills: { n: number; from: string[] } | null;
   profs: string[];
   other: string[];
   saves: Ab[];
   hitDie: number;
+}
+
+/**
+ * The Expertise a level's features give: "Expertise" itself (two skills), or a feature whose text grants
+ * Expertise in a chosen skill (Wizard Scholar: one of Arcana, History…; Ranger Deft Explorer: one).
+ */
+export function expertiseOf(fs: { n: string; t: string }[]): { expertise: number; expertiseFrom: string[] } {
+  if (fs.some((f) => /^expertise$/i.test(f.n))) return { expertise: 2, expertiseFrom: [] };
+  for (const f of fs) {
+    if (!/\bExpertise in (?:the chosen skill|that skill|one|two|those)/i.test(f.t)) continue;
+    const n = /\b(?:two|2) of (?:your|the following)? ?skill/i.test(f.t) || /Expertise in two/i.test(f.t) ? 2 : 1;
+    const named = SKILLS.map(([, nm]) => nm).filter((nm) => new RegExp(`\\b${nm}\\b`).test(f.t));
+    return { expertise: n, expertiseFrom: named.length > n ? named : [] };
+  }
+  return { expertise: 0, expertiseFrom: [] };
 }
 
 /** What taking one more level of `cls` gives this character. */
@@ -707,7 +724,7 @@ export function planLevel(sh: Sheet, cls: RClass, subs: RSub[], scores?: Record<
     cls, level, first, multiclass, problems: [...new Set(problems)], features, options, pickSubclass,
     asi: own.some((f) => ASI.test(f.n)),
     boon: own.some((f) => BOON.test(f.n)),
-    expertise: [...own, ...subOwn].some((f) => /^expertise$/i.test(f.n)) ? 2 : 0,
+    ...expertiseOf([...own, ...subOwn]),
     skills: level !== 1 ? null : first ? b?.skills ?? null : b?.mc.skills ?? null,
     profs: level !== 1 ? [] : first ? b?.profs ?? [] : b?.mc.profs ?? [],
     other: level === 1 && first ? b?.other ?? [] : [],
@@ -858,12 +875,49 @@ export function removeLevel(sh: Sheet, index: number): void {
 export function featAbility(text: string): { n: number; from: Ab[]; max: number; asi: boolean } | null {
   const t = text.replace(/\s+/g, ' ');
   if (/increase one ability score of your choice by 2, or (increase )?two ability scores of your choice by 1/i.test(t)) return { n: 2, from: [...ABILITIES], max: 20, asi: true };
+  const ch = /increase the chosen ability score by (\d)(?:, to a maximum of (\d+))?/i.exec(t); // Resilient
+  if (ch) return { n: Number(ch[1]), from: [...ABILITIES], max: Number(ch[2] ?? 20), asi: false };
   const m = /increase (?:your|one) ([^.]*?)(?:score)?s? (?:of your choice )?by (\d)(?:, to a maximum of (\d+))?/i.exec(t);
   if (!m) return null;
   const words = m[1];
   const from = /ability score of your choice|one ability score/i.test(m[0]) ? [...ABILITIES] : ABILITIES.filter((a) => new RegExp(AB_NAME[a], 'i').test(words));
   if (!from.length) return null;
   return { n: Number(m[2]), from, max: Number(m[3] ?? 20), asi: false };
+}
+
+/** The choices a feat asks for beyond ability scores, read from its text. */
+export interface FeatChoices {
+  /** Skills to pick (Skilled: 3, Skill Expert / Prodigy: 1). */
+  skills: number;
+  /** Proficient skills to give Expertise (Skill Expert, Prodigy). */
+  expertise: number;
+  /** The ability the feat raises also gives its saving throw (Resilient). */
+  save: boolean;
+  /** Spells: the class lists to choose from (empty = every list), cantrips and 1st-level spells to pick, schools, spells given outright. */
+  spells: { lists: string[]; cantrips: number; level1: number; schools: string[]; fixed: string[]; ability: boolean } | null;
+}
+const CASTER_LISTS = ['artificer', 'bard', 'cleric', 'druid', 'paladin', 'ranger', 'sorcerer', 'warlock', 'wizard'];
+const NUM: Record<string, number> = { a: 1, one: 1, two: 2, three: 3, four: 4 };
+export function featChoices(text: string, preset = ''): FeatChoices {
+  const t = text.replace(/\s+/g, ' ');
+  const out: FeatChoices = { skills: 0, expertise: 0, save: false, spells: null };
+  const sk = /proficiency in any combination of (one|two|three|four) skills or tools/i.exec(t) ?? /gain (?:proficiency in )?(one|two) skill(?:s)? (?:proficienc(?:y|ies) )?of your choice/i.exec(t) ?? /proficiency in (one|two) skills? of your choice/i.exec(t);
+  if (sk) out.skills = NUM[sk[1].toLowerCase()] ?? 1;
+  if (/choose one skill in which you have proficiency\. you gain expertise/i.test(t)) out.expertise = 1;
+  if (/proficiency in saving throws using the chosen ability/i.test(t)) out.save = true;
+  // Spells: lists named near "spell list" or "Choose a class:", counts of cantrips and 1st-level spells.
+  const listSent = t.split(/(?<=\.)\s+/).find((x) => /spell list|choose a class:/i.test(x) && CASTER_LISTS.some((c) => new RegExp(`\\b${c}\\b`, 'i').test(x))) ?? '';
+  let lists = CASTER_LISTS.filter((c) => new RegExp(`\\b${c}\\b`, 'i').test(listSent));
+  const p = CASTER_LISTS.find((c) => new RegExp(`\\(${c}\\)`, 'i').test(preset));
+  if (p) lists = [p];
+  const cm = /learn (a|one|two|three) cantrips?\b/i.exec(t);
+  const cantrips = cm ? NUM[cm[1].toLowerCase()] : /you learn one cantrip that requires an attack roll/i.test(t) ? 1 : 0;
+  const level1 = /(?:choose|and) (?:one|a) (?:1st-level|level 1) spell|one 1st-level spell of your choice/i.test(t) ? 1 : 0;
+  const sch = /must be from the (\w+) or (\w+) school/i.exec(t);
+  const fixed = [...t.matchAll(/you learn the ([A-Z][\w’' ]+?) (?:spell|cantrip)\b/gi)].map((m) => m[1].trim()).filter((n) => !/of your choice/i.test(n));
+  if (cantrips || level1 || fixed.length)
+    out.spells = { lists, cantrips, level1, schools: sch ? [sch[1], sch[2]] : [], fixed, ability: /Intelligence, Wisdom, or Charisma is your spellcasting ability/i.test(t) };
+  return out;
 }
 
 /** Prerequisites the sheet does not meet ("Level 4+, Strength or Dexterity 13+"); unknown parts are ignored. */
