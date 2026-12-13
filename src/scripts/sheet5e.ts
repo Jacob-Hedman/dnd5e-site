@@ -12,7 +12,7 @@
 import { highlightRules } from '../lib/rules-core';
 import {
   ABILITIES, AB_NAME, SKILLS, SKILL_BY_NAME, normalize, derive, signed, itemFromCodex,
-  casterOf, optionLimits, planLevel, applyLevel, splitOptions, backgroundSkills, SPECIES_SKIP, removeLevel, featAbility, prereqProblems, speciesBonuses, setGrant, spellLimits, roomToPrepare, resources, restResources, granted, fxFor, fxKeys, magicItemFromCodex,
+  casterOf, optionLimits, planLevel, applyLevel, splitOptions, backgroundSkills, SPECIES_SKIP, removeLevel, featAbility, prereqProblems, speciesBonuses, setGrant, spellLimits, roomToPrepare, lineagesOf, speciesTraits, speciesSpeed, speciesSkills, speciesOriginFeat, armorProblems, resources, restResources, granted, fxFor, fxKeys, magicItemFromCodex,
   type Sheet, type Derived, type Feature, type Effect, type EffMod, type Item, type Attack, type Ab, type Grant, type RClass, type RSub,
 } from '../lib/sheet5e';
 import { gi } from '../lib/gameicons';
@@ -732,6 +732,10 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
     if (sh.classes.length && !sh.inventory.length) left.push({ tab: 'gear', sec: 'Equipment', text: 'Add your starting equipment (your class and background list it).', fix: btn('+ Add items', 'data-act="add-items"') });
     const attN = sh.inventory.filter((i) => i.attuned).length;
     if (attN > 3) left.push({ tab: 'gear', sec: 'Equipment', warn: true, text: `${attN} items attuned, but the limit is 3. Untick Attuned on ${attN - 3}.`, fix: btn('Go to equipment', go('gear'), false) });
+    for (const n of sh.classes.length ? armorProblems(sh, d.granted.profs.armor) : [])
+      left.push({ tab: 'gear', sec: 'Equipment', warn: true, text: sh.ruleset === '2024' && sh.inventory.find((i) => i.name === n)?.kind === 'shield'
+        ? `You aren’t trained with ${n}: you get no AC from it (the sheet still counts it). Untick Worn, or add the training on the Features tab.`
+        : `You aren’t trained with ${n}: while you wear it you have Disadvantage on Strength and Dexterity rolls and can’t cast spells. Untick Worn, or add the training on the Features tab.`, fix: btn('Go to equipment', go('gear'), false) });
     if (d.hpMax > 0 && sh.combat.hp > d.hpMax && sh.combat.hpMaxOverride === null) left.push({ tab: 'combat', sec: 'Combat', warn: true, text: `Current HP ${sh.combat.hp} is above your maximum ${d.hpMax}.`, fix: btn(`Set to ${d.hpMax}`, 'data-fix-hp', false) });
     for (const c of sh.classes) {
       if (sh.classes.length < 2 || !rulesCache) break;
@@ -2420,7 +2424,8 @@ ${total < 20 ? '<button type="button" class="cmp-btn" data-padd>+ Add another cl
     let title = '';
     const myClasses = new Set(sh.classes.map((c) => base(c.slug || c.name.toLowerCase())));
     if (kind === 'class') (items = R.classes), (title = 'Add a class'), (sub = (x) => `d${x.hit_die} · ${x.spellcasting === 'none' ? 'no spells' : `${x.spellcasting} caster`}`);
-    if (kind === 'species') (items = R.species), (title = 'Choose a race'), (sub = (x) => [x.source, x.parent ? 'subrace' : ''].filter(Boolean).join(' · '));
+    // 2024 lineages (Elven Lineage: Drow…) are asked for when their race is chosen, so the list shows the races only.
+    if (kind === 'species') (items = R.species.filter((x) => !(x.parent && x.rs === '2024'))), (title = 'Choose a race'), (sub = (x) => [x.source, x.parent ? 'subrace' : ''].filter(Boolean).join(' · '));
     if (kind === 'background') (items = R.backgrounds), (title = 'Choose a background'), (sub = (x) => [x.skills, x.source].filter(Boolean).join(' · '));
     if (kind === 'feat') (items = R.feats), (title = 'Add a feat'), (sub = (x) => [x.category, x.prerequisite, x.source].filter(Boolean).join(' · '));
     if (kind === 'spell') {
@@ -2760,20 +2765,54 @@ ${total < 20 ? '<button type="button" class="cmp-btn" data-padd>+ Add another cl
     changed(true);
   }
 
-  async function chooseSpecies(x: any, R: Rules) {
-    const parent = x.parent ? R.species.find((p) => p.slug === x.parent) : null;
-    const b = speciesBonuses([...(parent?.bonuses ?? []), ...(x.bonuses ?? [])]);
+  async function chooseSpecies(x0: any, R: Rules) {
+    const parentOf = (sp: any) => (sp?.parent ? R.species.find((p) => p.slug === sp.parent) ?? null : null);
+    const parent0 = parentOf(x0);
+    // A 2024 race with lineages (Elf, Gnome, Tiefling, Goliath, Dragonborn) asks which one; its shared traits decide the rest.
+    const kids = lineagesOf(x0, R.species);
+    const traits0 = speciesTraits(x0, parent0, R.species);
+    const b = speciesBonuses([...(parent0?.bonuses ?? []), ...(x0.bonuses ?? [])]);
+    const sk = speciesSkills(traits0);
+    const origin = sh.ruleset === '2024' && speciesOriginFeat(traits0);
+    const fromOthers = granted({ ...sh, grants: sh.grants.filter((g) => g.src !== 'species') }).skills;
+    const hasSkill = (n: string) => { const k = SKILL_BY_NAME[n.toLowerCase()]; return !!k && (sh.skills[k] > 0 || !!fromOthers[k]); };
     let ab: Partial<Record<Ab, number>> = { ...b.fixed };
-    if (b.any.length) {
+    let x = x0;
+    let skillsPicked: string[] = [];
+    let feat: any = null;
+    if (kids.length || b.any.length || sk.choose.length || origin) {
       const wrap = document.createElement('div');
-      wrap.innerHTML = `${Object.keys(b.fixed).length ? `<p>Fixed: ${esc(Object.entries(b.fixed).map(([a, v]) => `${a.toUpperCase()} +${v}`).join(', '))}</p>` : ''}${b.any
-        .map((v, i) => `<p>${abSel(`sp${i}`, ABILITIES, 'Choose…')} +${v}</p>`)
-        .join('')}<p class="cs-hint">Each increase goes to a different score.</p>`;
-      abPreview(wrap, () => [...(Object.entries(b.fixed) as [Ab, number][]), ...b.any.map((v, i) => [pickAb(wrap, `sp${i}`), v] as [Ab | '', number])], 'species');
-      const ok = await ask(root, `${x.name}: ability scores`, wrap, 'Apply', async () => {
+      wrap.className = 's5-lvl';
+      const linLabel = /:/.test(kids[0]?.name ?? '') ? kids[0].name.split(':')[0] : 'Lineage';
+      const html: string[] = [];
+      if (kids.length)
+        html.push(`<label class="cs-hf s5-dlgf"><select data-lineage><option value="">Choose…</option>${kids.map((k: any) => `<option value="${esc(k.slug)}">${esc(k.name.replace(/^[^:]*:\s*/, ''))}</option>`).join('')}</select><span>${esc(linLabel)}</span></label>`);
+      if (b.any.length)
+        html.push(`${Object.keys(b.fixed).length ? `<p>Fixed: ${esc(Object.entries(b.fixed).map(([a, v]) => `${a.toUpperCase()} +${v}`).join(', '))}</p>` : ''}${b.any
+          .map((v, i) => `<p>${abSel(`sp${i}`, ABILITIES, 'Choose…')} +${v}</p>`)
+          .join('')}<p class="cs-hint">Each increase goes to a different score.</p>`);
+      if (sk.fixed.length) html.push(`<p><b>Skills:</b> ${esc(sk.fixed.join(', '))}</p>`);
+      sk.choose.forEach((c, gi) =>
+        html.push(`<fieldset class="s5-fs"><legend>${esc(c.trait)}: choose ${c.n} skill${c.n > 1 ? 's' : ''}</legend><div class="s5-skillpick">${c.from
+          .map((n) => `<label class="cs-check"><input type="checkbox" data-ssk="${gi}" value="${esc(n)}"${hasSkill(n) ? ' disabled' : ''} /><span>${esc(n)}${hasSkill(n) ? ' (have)' : ''}</span></label>`)
+          .join('')}</div></fieldset>`),
+      );
+      if (origin)
+        html.push(`<label class="cs-hf s5-dlgf"><select data-ofeat><option value="">Choose…</option>${featOptions(sh.ruleset, (f) => /origin/i.test(f.category ?? ''))}</select><span>Versatile: an Origin feat (Skilled is recommended)</span></label>`);
+      wrap.innerHTML = html.join('');
+      if (b.any.length) abPreview(wrap, () => [...(Object.entries(b.fixed) as [Ab, number][]), ...b.any.map((v, i) => [pickAb(wrap, `sp${i}`), v] as [Ab | '', number])], 'species');
+      const ok = await ask(root, `Race: ${x0.name}`, wrap, 'Apply', async () => {
+        if (kids.length && !wrap.querySelector<HTMLSelectElement>('[data-lineage]')!.value) return `Choose your ${linLabel.toLowerCase()}.`;
         const picks = b.any.map((_, i) => pickAb(wrap, `sp${i}`));
         if (picks.some((a) => !a)) return 'Choose a score for each increase.';
         if (new Set(picks).size < picks.length) return 'Choose different scores.';
+        skillsPicked = [];
+        for (const [gi, c] of sk.choose.entries()) {
+          const got = [...wrap.querySelectorAll<HTMLInputElement>(`[data-ssk="${gi}"]:checked`)].map((i) => i.value);
+          if (got.length !== c.n) return `${c.trait}: choose ${c.n} skill${c.n > 1 ? 's' : ''}.`;
+          skillsPicked.push(...got);
+        }
+        if (origin && !wrap.querySelector<HTMLSelectElement>('[data-ofeat]')!.value) return 'Choose an Origin feat.';
         return null;
       });
       if (!ok) return;
@@ -2781,19 +2820,28 @@ ${total < 20 ? '<button type="button" class="cmp-btn" data-padd>+ Add another cl
         const a = pickAb(wrap, `sp${i}`) as Ab;
         ab[a] = (ab[a] ?? 0) + v;
       });
+      const lin = wrap.querySelector<HTMLSelectElement>('[data-lineage]')?.value;
+      if (lin) x = kids.find((k: any) => k.slug === lin) ?? x0;
+      const fs = wrap.querySelector<HTMLSelectElement>('[data-ofeat]')?.value;
+      if (fs) feat = R.feats.find((f) => f.slug === fs) ?? null;
     }
+    const parent = parentOf(x);
+    const traits = speciesTraits(x, parent, R.species);
+    const name = x !== x0 ? `${x0.name} (${x.name.replace(/^[^:]*:\s*/, '')})` : x.name;
     const old = sh.species.name;
     if (old) sh.features = sh.features.filter((f) => f.source !== old);
-    sh.species = { slug: x.slug, name: x.name };
-    const speed = x.speed ?? parent?.speed;
+    sh.species = { slug: x.slug, name };
+    const speed = Math.max(Number(x.speed ?? parent?.speed ?? 0), speciesSpeed(traits) ?? 0);
     if (speed) sh.combat.speed = speed;
     const size = x.size ?? parent?.size;
     if (size && /^(tiny|small|medium|large)/i.test(size)) sh.header.size = size.split(/\s/)[0].replace(/^\w/, (m: string) => m.toUpperCase());
-    for (const t of [...(parent?.traits ?? []), ...(x.traits ?? [])]) if (!SPECIES_SKIP.test(t.n)) addFeature(t.n, x.name, t.t);
+    for (const t of traits) if (!SPECIES_SKIP.test(t.n)) addFeature(t.n, name, t.t);
     sh.grants = sh.grants.filter((g) => g.src !== 'species');
-    if (Object.keys(ab).length) setGrant(sh, { src: 'species', label: x.name, ab });
+    const skills = [...sk.fixed, ...skillsPicked].map((n) => SKILL_BY_NAME[n.toLowerCase()]).filter(Boolean);
+    if (Object.keys(ab).length || skills.length) setGrant(sh, { src: 'species', label: name, ...(Object.keys(ab).length ? { ab } : {}), ...(skills.length ? { skills } : {}) });
     changed(true);
-    status(`Race: ${x.name}`);
+    status(`Race: ${name}`);
+    if (feat) await chooseFeat(feat);
   }
 
   async function chooseBackground(x: any, R: Rules) {
@@ -2899,7 +2947,7 @@ ${total < 20 ? '<button type="button" class="cmp-btn" data-padd>+ Add another cl
     }
     const sp = R.species.find((x) => x.slug === sh.species.slug);
     const parent = sp?.parent ? R.species.find((p) => p.slug === sp.parent) : null;
-    for (const t of [...(parent?.traits ?? []), ...(sp?.traits ?? [])]) if (!SPECIES_SKIP.test(t.n) && addFeature(t.n, sh.species.name, t.t)) n++;
+    for (const t of sp ? speciesTraits(sp, parent, R.species) : []) if (!SPECIES_SKIP.test(t.n) && addFeature(t.n, sh.species.name, t.t)) n++;
     if (n) changed(true);
     status(n ? `Added ${n} feature${n === 1 ? '' : 's'}` : 'Every feature up to your levels is already on the sheet');
   }

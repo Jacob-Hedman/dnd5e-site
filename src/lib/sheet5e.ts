@@ -888,6 +888,85 @@ export function prereqProblems(sh: Sheet, text: string | null | undefined, score
 /** Species traits that only restate what the sheet already has in its own fields. */
 export const SPECIES_SKIP = /^(ability score increases?|ability scores|creature type|type|size|speed|age|alignment)$/i;
 
+/** A species record as the sheet rules file carries it (traits are `{ n, t }`). */
+export interface RSpecies { slug: string; name: string; rs: string; parent: string; speed?: number | null; traits: { n: string; t: string }[] }
+
+/**
+ * The 2024 lineages (Elf, Gnome, Tiefling, Goliath, Dragonborn) whose parent record lists every lineage's traits;
+ * empty for other species. A 2014 subrace is a whole variant and keeps its parent's traits.
+ */
+export function lineagesOf(sp: RSpecies, all: RSpecies[]): RSpecies[] {
+  return sp.rs === '2024' && !sp.parent ? all.filter((x) => x.parent === sp.slug) : [];
+}
+
+/**
+ * The traits a species gives: a 2024 lineage keeps only its parent's shared traits (not the other lineages'
+ * spells and resistances) plus its own; its own Darkvision replaces the parent's.
+ */
+export function speciesTraits(sp: RSpecies, parent: RSpecies | null | undefined, all: RSpecies[]): { n: string; t: string }[] {
+  if (!parent) {
+    const kids = lineagesOf(sp, all);
+    if (!kids.length) return sp.traits ?? [];
+    const lin = new Set(kids.flatMap((k) => k.traits.map((t) => t.n)));
+    return (sp.traits ?? []).filter((t) => !lin.has(t.n));
+  }
+  if (parent.rs !== '2024') return [...(parent.traits ?? []), ...(sp.traits ?? [])];
+  const lin = new Set(all.filter((x) => x.parent === parent.slug).flatMap((k) => k.traits.map((t) => t.n)));
+  const ownDv = sp.traits.some((t) => /^darkvision/i.test(t.n));
+  const shared = (parent.traits ?? []).filter((t) => !lin.has(t.n) && !(ownDv && /^darkvision/i.test(t.n)));
+  return [...shared, ...(sp.traits ?? [])];
+}
+
+/** A trait that raises walking speed ("Your Movement Speed increases to 35 feet"). */
+export function speciesSpeed(traits: { n: string; t: string }[]): number | null {
+  for (const t of traits) {
+    const m = /speed increases to (\d+) feet/i.exec(t.t);
+    if (m) return Number(m[1]);
+  }
+  return null;
+}
+
+/**
+ * The skills a species' traits give: fixed ones ("proficiency in the Perception skill") and choices ("the Insight,
+ * Perception, or Survival skill", "two skills of your choice"). Rest-by-rest swaps and conditional proficiency are left out.
+ */
+export function speciesSkills(traits: { n: string; t: string }[]): { fixed: string[]; choose: { n: number; from: string[]; trait: string }[] } {
+  const all = SKILLS.map(([, n]) => n);
+  const fixed: string[] = [];
+  const choose: { n: number; from: string[]; trait: string }[] = [];
+  for (const tr of traits) {
+    // Sentence by sentence, and clause by clause ("…the Athletics skill, and you count as one size larger…").
+    for (const sent of tr.t.split(/(?<=\.)\s+|,\s*and\s+(?=you\b)|;\s*/)) {
+      if (!/proficien\w* (?:in|with)\b[^.]*\bskills?\b/i.test(sent) || /^whenever|considered proficient|finish (?:a|this|the)\b/i.test(sent.trim())) continue;
+      const names = all.filter((n) => new RegExp(`\\b${n}\\b`, 'i').test(sent));
+      const num = /\b(one|two|three)\b(?:[^.]*?)\b(?:skills?|of the following)/i.exec(sent)?.[1]?.toLowerCase();
+      const n = { one: 1, two: 2, three: 3 }[num ?? ''] ?? 1;
+      const isChoice = /of your choice|your choice of|one of|two of|\bor\b/i.test(sent);
+      if (!isChoice) fixed.push(...names);
+      else choose.push({ n, from: names.length > n ? names : all, trait: tr.n });
+    }
+  }
+  return { fixed: [...new Set(fixed)], choose };
+}
+
+/** "Origin feat of your choice" (2024 Human Versatile). */
+export const speciesOriginFeat = (traits: { n: string; t: string }[]) => traits.some((t) => /origin feat of your choice/i.test(t.t));
+
+/** Worn armour or shields the character is not trained with (from their grants and the Armor line). */
+export function armorProblems(sh: Sheet, armor: string[]): string[] {
+  const have = [...armor, sh.profs.armor].join(', ').toLowerCase();
+  const can = (w: string) => /all armou?r/.test(have) || new RegExp(`${w} armou?r`).test(have);
+  const out: string[] = [];
+  for (const i of sh.inventory) {
+    if (!i.equipped) continue;
+    if (i.kind === 'shield' && !/shields?/.test(have)) out.push(i.name);
+    if (i.kind !== 'armor') continue;
+    const w = /dex\s*\(max/i.test(i.ac) ? 'medium' : /dex/i.test(i.ac) ? 'light' : /\d/.test(i.ac) ? 'heavy' : '';
+    if (w && !can(w)) out.push(i.name);
+  }
+  return out;
+}
+
 /** A background's skill line -> the fixed skills and the choice it offers. */
 export function backgroundSkills(text: string | null | undefined): { fixed: string[]; choose: number; from: string[] } {
   const t = String(text ?? '');
