@@ -3132,7 +3132,10 @@ ${total < 20 ? '<button type="button" class="cmp-btn" data-padd>+ Add another cl
     const traits = speciesTraits(x, parent, R.species);
     const name = x !== x0 ? `${x0.name} (${x.name.replace(/^[^:]*:\s*/, '')})` : x.name;
     const old = sh.species.name;
-    if (old) sh.features = sh.features.filter((f) => f.source !== old);
+    if (old) {
+      sh.features = sh.features.filter((f) => f.source !== old);
+      sh.spells = sh.spells.filter((sp) => sp.cls !== old); // the old race's cantrip
+    }
     // The old race's feat (the 2024 Human's Versatile) goes with it.
     const oldFeat = sh.grants.find((g) => g.src === 'spfeat');
     if (oldFeat) {
@@ -3151,8 +3154,26 @@ ${total < 20 ? '<button type="button" class="cmp-btn" data-padd>+ Add another cl
     // Languages the race names (2014 SRD races from the SRD, others from their Languages trait); a choice comes later.
     const langs = raceLanguages(x, R)?.fixed ?? [];
     const hp = traits.reduce((t, tr) => t + hpPerLevelOf(tr.t), 0);
-    if (Object.keys(ab).length || skills.length || langs.length || hp)
-      setGrant(sh, { src: 'species', label: name, ...(Object.keys(ab).length ? { ab } : {}), ...(skills.length ? { skills } : {}), ...(langs.length ? { languages: langs } : {}), ...(hp ? { hp } : {}) });
+    // 2014 race choices written in the trait text: a tool ("artisan's tools of your choice: smith's tools, …")
+    // and a cantrip ("one cantrip of your choice from the wizard spell list").
+    const toolTr = traits.find((t) => /tool/i.test(t.n) && /of your choice:/i.test(t.t));
+    const toolOpts = toolTr ? toolTr.t.split(/of your choice:\s*/i)[1].replace(/\.\s*$/, '').split(/,\s*(?:or\s+)?|\s+or\s+/).map((x: string) => x.trim()).filter(Boolean) : [];
+    const canTr = traits.find((t) => /one cantrip of your choice f[ro]+m the (\w+) spell list/i.test(t.t));
+    const canList = canTr ? /f[ro]+m the (\w+) spell list/i.exec(canTr.t)![1].toLowerCase() : '';
+    const canAb = canTr ? ABILITIES.find((a) => new RegExp(`${AB_NAME[a]} is your spellcasting ability`, 'i').test(canTr.t)) : undefined;
+    const cantrips = canList ? (R.spells ?? []).filter((x: any) => x.level === 0 && x.rs === sh.ruleset && (x.classes ?? []).includes(canList)).sort((a: any, b: any) => a.name.localeCompare(b.name)) : [];
+    let tool = '';
+    if (toolOpts.length || cantrips.length) {
+      const v = await ask(root, `Race: ${name}`, `${toolOpts.length ? `<label class="cs-hf s5-dlgf"><select name="tool"><option value="">Choose…</option>${toolOpts.map((t: string) => `<option>${esc(t.replace(/^\w/, (m) => m.toUpperCase()))}</option>`).join('')}</select><span>${esc(toolTr!.n)}: choose one</span></label>` : ''}${cantrips.length ? `<label class="cs-hf s5-dlgf"><select name="cantrip"><option value="">Choose…</option>${cantrips.map((x: any) => `<option value="${esc(x.slug)}">${esc(x.name)}</option>`).join('')}</select><span>${esc(canTr!.n)}: one ${esc(canList)} cantrip${canAb ? ` (${AB_NAME[canAb]})` : ''}</span></label>` : ''}`, 'Apply', async (v) =>
+        (toolOpts.length && !v.tool) || (cantrips.length && !v.cantrip) ? 'Make each choice.' : null);
+      if (v) {
+        tool = v.tool ?? '';
+        const c = cantrips.find((x: any) => x.slug === v.cantrip);
+        if (c && !sh.spells.some((y) => y.slug === c.slug)) sh.spells.push({ name: c.name, slug: c.slug, level: 0, cls: name, prepared: true, notes: `${name}${canAb ? `, ${AB_NAME[canAb]}` : ''}` });
+      }
+    }
+    if (Object.keys(ab).length || skills.length || langs.length || hp || tool)
+      setGrant(sh, { src: 'species', label: name, ...(Object.keys(ab).length ? { ab } : {}), ...(skills.length ? { skills } : {}), ...(langs.length ? { languages: langs } : {}), ...(hp ? { hp } : {}), ...(tool ? { tools: [tool] } : {}) });
     changed(true);
     status(`Race: ${name}`);
     if (feat) await chooseFeat(feat, { src: 'spfeat', source: `${feat.name} (race feat)`, note: 'race feat' });

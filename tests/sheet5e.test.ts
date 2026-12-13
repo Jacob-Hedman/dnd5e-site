@@ -524,3 +524,18 @@ test('prices come out of the purse', async () => {
   assert.deepEqual(payCp(m, 150), { cp: 0, sp: 5, ep: 0, gp: 114, pp: 0 });
   assert.equal(payCp(m, 20000), null);
 });
+
+test('weapon proficiency comes from weapon training', async () => {
+  const { weaponProficient } = await import('../src/lib/sheet5e.ts');
+  assert.equal(weaponProficient('Greatsword', ['Simple Weapons'], ''), false);
+  assert.equal(weaponProficient('Greatsword', ['Simple Weapons', 'Martial Weapons'], ''), true);
+  assert.equal(weaponProficient('Dagger', ['Simple Weapons'], ''), true);
+  assert.equal(weaponProficient('Longsword +1', [], 'Longswords'), true);
+  assert.equal(weaponProficient('Crossbow, light', ['Daggers, darts, slings, quarterstaffs, light crossbows'], ''), true);
+  assert.equal(weaponProficient('Rapier', ['Simple weapons', 'Martial weapons that have the Finesse or Light property'], ''), true);
+  assert.equal(weaponProficient('Greataxe', ['Simple weapons', 'Martial weapons that have the Finesse or Light property'], ''), false);
+  assert.equal(weaponProficient('Fire Bolt', [], ''), null);
+  assert.equal(weaponProficient('Greatsword', [], ''), null);
+  const s = sheet({ classes: [cls({ slug: 'wizard', name: 'Wizard', levels: 1, hitDie: 6 })], profs: { weapons: 'Daggers, quarterstaffs' }, attacks: [{ name: 'Greatsword', ability: 'str', prof: true, damage: '2d6' }] });
+  assert.equal(derive(s).attacks[0].toHit, 0);
+});
