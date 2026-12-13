@@ -510,6 +510,12 @@ export function derive(sh: Sheet): Derived {
       P(`casting.${i}.attack`, ['Proficiency', pb], [`${AB_NAME[a]} modifier`, mods[a]], [fxLabel('spellatk'), fb('spellatk')]);
       return { cls: c.name, ability: a, dc: 8 + pb + mods[a] + fb('spelldc'), attack: pb + mods[a] + fb('spellatk') };
     });
+  // Spells from a feat or race (Magic Initiate, Fey Touched…): their note names the ability ("…, Intelligence").
+  for (const sp of sh.spells) {
+    if (!sp.cls || sh.classes.some((c) => c.name === sp.cls) || casting.some((c) => c.cls === sp.cls)) continue;
+    const a = ABILITIES.find((k) => new RegExp(`,\\s*${AB_NAME[k]}$`, 'i').test(sp.notes.trim()));
+    if (a) casting.push({ cls: sp.cls, ability: a, dc: 8 + pb + mods[a] + fb('spelldc'), attack: pb + mods[a] + fb('spellatk') });
+  }
   const sl = spellSlots(sh.classes, sh.ruleset);
   const warlock = sh.classes.filter((c) => casterOf(c) === 'pact' && !profaneSoul(c)).reduce((t, c) => t + c.levels, 0);
   const ps = sh.classes.find(profaneSoul);
@@ -520,8 +526,12 @@ export function derive(sh: Sheet): Derived {
   const attacks = sh.attacks.map((x, i) => {
     const a: Ab = x.ability === 'finesse' ? (mods.dex > mods.str ? 'dex' : 'str') : x.ability === 'spell' ? spellAb ?? 'int' : x.ability;
     const m = mods[a];
-    const toHit = m + (x.prof ? pb : 0) + x.magic + x.misc + fb('attack');
-    P(`attacks.${i}.toHit`, [`${AB_NAME[a]} modifier`, m], ['Proficiency', x.prof ? pb : 0], ['Magic', x.magic], ['Other', x.misc], [fxLabel('attack'), fb('attack')]);
+    // A standard weapon's proficiency comes from the character's weapon training; the Prof box can only take it away.
+    const wp = x.ability === 'spell' ? null : weaponProficient(x.name, g.profs.weapons, sh.profs.weapons);
+    const prof = x.prof && wp !== false;
+    if (x.prof && wp === false && level) notes.push(`Not proficient with ${x.name}: no proficiency bonus on its attack.`);
+    const toHit = m + (prof ? pb : 0) + x.magic + x.misc + fb('attack');
+    P(`attacks.${i}.toHit`, [`${AB_NAME[a]} modifier`, m], ['Proficiency', prof ? pb : 0], ['Magic', x.magic], ['Other', x.misc], [fxLabel('attack'), fb('attack')]);
     const add = (x.addMod ? m : 0) + x.magic + fb('damage');
     const main = x.damage ? `${x.damage}${add ? ` ${add > 0 ? '+' : '−'} ${Math.abs(add)}` : ''}${x.type ? ` ${x.type}` : ''}` : '';
     const dmg = [main, x.extra.trim()].filter(Boolean).join(' + ');
@@ -1483,4 +1493,28 @@ export function payCp(money: Sheet['money'], cp: number): Sheet['money'] | null 
   if (!due) return out;
   const rest = total - cp;
   return { pp: 0, ep: 0, gp: Math.floor(rest / 100), sp: Math.floor((rest % 100) / 10), cp: rest % 10 };
+}
+
+const SIMPLE_W = ['club', 'dagger', 'greatclub', 'handaxe', 'javelin', 'light hammer', 'mace', 'quarterstaff', 'sickle', 'spear', 'dart', 'light crossbow', 'crossbow, light', 'shortbow', 'sling'];
+const MARTIAL_W = ['battleaxe', 'blowgun', 'hand crossbow', 'crossbow, hand', 'heavy crossbow', 'crossbow, heavy', 'flail', 'glaive', 'greataxe', 'greatsword', 'halberd', 'lance', 'longbow', 'longsword', 'maul', 'morningstar', 'musket', 'net', 'pike', 'pistol', 'rapier', 'scimitar', 'shortsword', 'trident', 'war pick', 'warhammer', 'whip'];
+const FINESSE_LIGHT_MARTIAL = ['rapier', 'scimitar', 'shortsword', 'whip', 'hand crossbow', 'crossbow, hand'];
+/**
+ * Is the character proficient with this weapon? Reads the weapon training the choices gave plus the typed
+ * Weapons line. Null when the name isn't a standard weapon (a custom attack): the attack's own Prof box decides.
+ */
+export function weaponProficient(name: string, training: string[], typed: string): boolean | null {
+  const n = name.toLowerCase().replace(/^\+\d\s+/, '').replace(/\s+\+\d$/, '');
+  const base = [...SIMPLE_W, ...MARTIAL_W].filter((w) => n.includes(w)).sort((a, b) => b.length - a.length)[0];
+  if (!base) return null;
+  const have = [...training, typed].join(', ').toLowerCase();
+  // No weapon training recorded at all (an older or hand-filled sheet): the Prof box decides.
+  if (!have.replace(/[\s,]/g, '')) return null;
+  const simple = SIMPLE_W.includes(base);
+  if (/\bmartial weapons?\b(?! that)/.test(have)) return true;
+  if (simple && /\bsimple weapons?\b/.test(have)) return true;
+  if (!simple && /martial weapons? that have the finesse or light/.test(have) && FINESSE_LIGHT_MARTIAL.includes(base)) return true;
+  // Named weapons ("Longswords", "Crossbows, light", "Hand crossbows").
+  const words = base.split(/,\s*|\s+/).filter(Boolean);
+  const forms = [base, `${base}s`, words.reverse().join(' '), `${words.join(' ')}s`];
+  return forms.some((f) => have.includes(f));
 }
