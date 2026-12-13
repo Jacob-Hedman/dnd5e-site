@@ -390,3 +390,41 @@ test('magic weapons and armour take their base item', () => {
   assert.equal(pl.item.ac, '18');
   assert.equal(pl.item.acBonus, 2);
 });
+
+test('species: 2024 lineages keep only their own traits; skills and speed from traits', async () => {
+  const { speciesTraits, lineagesOf, speciesSkills, speciesSpeed, armorProblems } = await import('../src/lib/sheet5e.ts');
+  const elf = { slug: 'elf-2024', name: 'Elf', rs: '2024', parent: '', traits: [
+    { n: 'Darkvision (60 ft.)', t: '' }, { n: 'Keen Senses', t: 'You have proficiency in the Insight, Perception, or Survival skill.' },
+    { n: 'Darkness', t: '' }, { n: 'Misty Step', t: '' }, { n: 'Wood Elf: Movement Speed Increase', t: 'Your Movement Speed increases to 35 feet.' },
+  ] };
+  const drow = { slug: 'drow', name: 'Elven Lineage: Drow', rs: '2024', parent: 'elf-2024', traits: [{ n: 'Darkvision (120 ft.)', t: '' }, { n: 'Darkness', t: '' }] };
+  const high = { slug: 'high', name: 'Elven Lineage: High Elf', rs: '2024', parent: 'elf-2024', traits: [{ n: 'Misty Step', t: '' }] };
+  const wood = { slug: 'wood', name: 'Elven Lineage: Wood Elf', rs: '2024', parent: 'elf-2024', traits: [{ n: 'Wood Elf: Movement Speed Increase', t: 'Your Movement Speed increases to 35 feet.' }] };
+  const all = [elf, drow, high, wood];
+  assert.deepEqual(lineagesOf(elf, all).map((x) => x.slug), ['drow', 'high', 'wood']);
+  assert.deepEqual(speciesTraits(drow, elf, all).map((t) => t.n), ['Keen Senses', 'Darkvision (120 ft.)', 'Darkness']);
+  assert.deepEqual(speciesTraits(elf, null, all).map((t) => t.n), ['Darkvision (60 ft.)', 'Keen Senses']);
+  assert.equal(speciesSpeed(speciesTraits(wood, elf, all)), 35);
+  assert.deepEqual(speciesSkills(elf.traits).choose.map((c) => [c.n, c.from]), [[1, ['Insight', 'Perception', 'Survival']]]);
+  assert.deepEqual(speciesSkills([{ n: 'Skill Versatility', t: 'You gain proficiency in two skills of your choice.' }]).choose[0].n, 2);
+  assert.deepEqual(speciesSkills([{ n: 'Fey', t: 'You have proficiency in the Performance and Persuasion skills, and you have proficiency with one musical instrument of your choice.' }]), { fixed: ['Performance', 'Persuasion'], choose: [] });
+  // A 2014 subrace keeps its parent's traits.
+  const p14 = { slug: 'dwarf', name: 'Dwarf', rs: '2014', parent: '', traits: [{ n: 'Darkvision', t: '' }] };
+  const c14 = { slug: 'hill', name: 'Hill Dwarf', rs: '2014', parent: 'dwarf', traits: [{ n: 'Toughness', t: '' }] };
+  assert.deepEqual(speciesTraits(c14, p14, [p14, c14]).map((t) => t.n), ['Darkvision', 'Toughness']);
+  // Armour training.
+  const s = sheet({ inventory: [{ name: 'Leather Armor', kind: 'armor', equipped: true, ac: '11 + Dex' }, { name: 'Plate', kind: 'armor', equipped: false, ac: '18' }, { name: 'Shield', kind: 'shield', equipped: true, ac: '+2' }] });
+  assert.deepEqual(armorProblems(s, []), ['Leather Armor', 'Shield']);
+  assert.deepEqual(armorProblems(s, ['Light Armor', 'Shields']), []);
+  assert.deepEqual(armorProblems(s, ['All armor']), ['Shield']);
+});
+
+test('spells picked while there is room start prepared', async () => {
+  const { roomToPrepare } = await import('../src/lib/sheet5e.ts');
+  const wiz: RClass = { slug: 'wizard-2024', name: 'Wizard', rs: '2024', hit_die: 6, spellcasting: 'full', casting_ability: 'int', saves: [], subclass_level: 3, features: [], levels: [{ c: 3, k: null, p: 4, x: {} }] };
+  const s = sheet({ ruleset: '2024', classes: [cls({ slug: 'wizard-2024', name: 'Wizard', caster: 'full', castAbility: 'int' })], spells: [] });
+  assert.equal(roomToPrepare(s, [wiz], 'Wizard', 1), true);
+  assert.equal(roomToPrepare(s, [wiz], 'Wizard', 0), false);
+  s.spells = [1, 2, 3, 4].map((i) => ({ name: `S${i}`, slug: '', level: 1, cls: 'Wizard', prepared: true, notes: '' }));
+  assert.equal(roomToPrepare(s, [wiz], 'Wizard', 1), false);
+});
