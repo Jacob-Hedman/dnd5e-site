@@ -449,3 +449,7 @@ output.is-typed { text-decoration: underline wavy #b07d00; text-underline-offset
 /* Keep the roll toast clear of the button on phones. */
 @media (max-width: 640px) { .cs-wrap .cs-toast { bottom: 80px; } }
 @media print { .s5-savebtn { display: none !important; } }
+/* Base ability scores: typed here in Play and Edit alike, always shown as a box. */
+.s5-abil td.s5-base input { width: 3.2em; text-align: center; font-weight: 700; }
+.is-play .s5-sheet .s5-abil td.s5-base input { border-color: var(--color-soft, #999); background-color: #fff; }
+.s5-abil td.s5-sc[data-focus] { cursor: pointer; }
