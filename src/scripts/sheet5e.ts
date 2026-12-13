@@ -201,7 +201,7 @@ export function initSheet5e() {
   const HELP: Record<string, string[]> = {
     Identity: ['Your character’s name, rules (2014 or 2024), race and background.', 'Press <b>Change</b> next to Race or Background to pick one from the Codex: its skills, languages and ability bonuses are added for you.'],
     Classes: ['Your class and level. <b>+ Class from the Codex</b> adds a class at level 1.', '<b>+1</b> takes the next level: it asks for each choice (subclass, ability increase, feat, spells) and adds the class features for you. <b>−1</b> takes a level back.'],
-    'Abilities & skills': ['The <b>boxed numbers</b> are what you add to a d20. Tap one to roll it.', 'Scores come from Edit mode (the <b>Base</b> column) plus race, background and level-up choices. A spell or item that changes a number for a while goes in an effect: press <b>±</b>.'],
+    'Abilities & skills': ['The <b>boxed numbers</b> are what you add to a d20. Tap one to roll it.', 'Type your rolled or point-buy scores in the <b>Base</b> boxes; race, background and level-up choices are added on top to make the <b>Score</b>. A spell or item that changes a number for a while goes in an effect: press <b>±</b>.'],
     Combat: ['Hit points, armour class, initiative and speed. Use <b>Damage</b> and <b>Heal</b> during a fight.', 'Tick a box when you spend a class resource; a rest gives them back (<b>Short rest</b>, <b>Long rest</b>).'],
     Effects: ['Temporary changes: a spell like Bless, a potion, a mutagen or a condition.', 'Press <b>+ Temporary effect</b>, say what it changes, and the numbers update everywhere until you end it (× on its tag).'],
     Attacks: ['Each row is something you attack with. Tap the <b>To hit</b> number to roll the attack and its damage.', 'Weapons from the Codex add their attack here on their own. <b>+ Attack</b> adds one by hand (a spell attack, an unarmed strike).'],
@@ -358,11 +358,12 @@ export function initSheet5e() {
     const fromAb = (a: Ab) => sh.grants.filter((x) => x.ab?.[a]).map((x) => `${x.label} ${signed(x.ab![a]!)}`).join(', ');
     const abil = ABILITIES.map(
       (a) => `<tr><th class="cs-lab" title="${AB_NAME[a]}">${a.toUpperCase()}</th>
-  <td class="s5-o s5-big s5-sc">${out(`scores.${a}`)}${fxb(a, `${AB_NAME[a]} score`)}</td>
+  <td class="s5-base">${inp(`abilities.${a}.base`, 'num', `class="cs-num" min="1" max="30" aria-label="${AB_NAME[a]} base score" title="Your rolled or point-buy ${AB_NAME[a]} score, before race, background and level-up bonuses"`)}</td>
+  <td class="s5-o s5-big s5-sc" data-focus="abilities.${a}.base" title="${AB_NAME[a]} score. Change it in the Base box">${out(`scores.${a}`)}${fxb(a, `${AB_NAME[a]} score`)}</td>
   <td class="s5-roll">${rollo(`mods.${a}`, `${AB_NAME[a]} check`)}${fxb(`check:${a}`, `${AB_NAME[a]} checks`)}</td>
   <td class="s5-c">${g.saves[a] ? `<input type="checkbox" checked disabled title="From ${esc(g.saves[a])}" aria-label="${AB_NAME[a]} save proficiency, from ${esc(g.saves[a])}" />` : chk(`saves.${a}`, `aria-label="${AB_NAME[a]} save proficiency"`)}</td>
   <td class="s5-roll">${rollo(`saves.${a}`, `${AB_NAME[a]} save`)}${fxb(`save:${a}`, `${AB_NAME[a]} saves`)}</td>
-  <td class="s5-edit">${inp(`abilities.${a}.base`, 'num', `class="cs-num" aria-label="${AB_NAME[a]} base score"`)}</td><td class="s5-edit">${inp(`abilities.${a}.bonus`, 'num', `class="cs-num" aria-label="${AB_NAME[a]} other bonus"`)}</td>
+  <td class="s5-edit">${inp(`abilities.${a}.bonus`, 'num', `class="cs-num" aria-label="${AB_NAME[a]} other bonus"`)}</td>
   <td class="s5-o s5-edit" title="${esc(fromAb(a))}">${g.ab[a] ? signed(g.ab[a]) : '—'}</td><td class="s5-edit">${ovr(`saves.${a}`, `${AB_NAME[a]} save`)}</td></tr>`,
     ).join('');
     const skills = SKILLS.map(
@@ -374,7 +375,7 @@ export function initSheet5e() {
       'Abilities & skills',
       `<p class="s5-key">The <b>bold numbers</b> are what you add to the d20: a Strength check is d20 + <b>Check</b>, a Strength saving throw d20 + <b>Save</b>, a skill d20 + its <b>Roll</b>. Tap one to roll it. A spell or item that changes a number (“+2 Strength”, “advantage on Stealth”) goes in an effect: press ± next to that number.</p>
 <div class="s5-two">
-<div><div class="s5-scroll"><table class="cs-t s5-abil"><thead><tr><th></th><th>Score</th><th>Check</th><th title="Proficient in this saving throw">Prof</th><th>Save</th><th class="s5-edit" title="Rolled or point-buy score">Base</th><th class="s5-edit" title="Any other permanent bonus">Other</th><th class="s5-edit" title="From race, background, Ability Score Improvements and feats">Choices</th><th class="s5-edit" title="Set the save by hand; empty = calculated">Save set</th></tr></thead><tbody>${abil}</tbody></table></div>
+<div><div class="s5-scroll"><table class="cs-t s5-abil"><thead><tr><th></th><th class="s5-base" title="Your rolled or point-buy score: type it here">Base</th><th title="Base + other + choices + effects">Score</th><th>Check</th><th title="Proficient in this saving throw">Prof</th><th>Save</th><th class="s5-edit" title="Any other permanent bonus">Other</th><th class="s5-edit" title="From race, background, Ability Score Improvements and feats">Choices</th><th class="s5-edit" title="Set the save by hand; empty = calculated">Save set</th></tr></thead><tbody>${abil}</tbody></table></div>
 <div class="cs-row s5-mini s5-edit">${lab('Save misc', inp('saveMisc', 'num'))}<label class="cs-check">${chk('joat')}<span>Jack of All Trades (half proficiency on other checks)</span></label></div>
 <p class="cs-hint" data-dyn="abhint"></p>
 <dl class="s5-pass"><div><dt>Passive Perception</dt><dd>${out('passive.perception')}</dd></div><div><dt>Passive Investigation</dt><dd>${out('passive.investigation')}</dd></div><div><dt>Passive Insight</dt><dd>${out('passive.insight')}</dd></div></dl>
@@ -1518,6 +1519,16 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
       return status('All temporary effects ended');
     }
     if (qeEl && !qeEl.contains(t)) qeClose();
+    // Tapping a score in the abilities table jumps to the Base box that makes it.
+    const fo = !t.closest('button, input, select') && t.closest<HTMLElement>('[data-focus]')?.dataset.focus;
+    if (fo) {
+      const box = form.querySelector<HTMLInputElement>(`[data-f="${fo}"]`);
+      if (box && !readonly) {
+        box.focus();
+        box.select();
+        return;
+      }
+    }
     if (t.closest('[data-qe-close]')) {
       qeClose();
       if (!t.closest('[data-tab-link]')) return;
