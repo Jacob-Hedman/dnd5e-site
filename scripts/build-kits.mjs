@@ -68,7 +68,10 @@ for (const rs of ['2014', '2024']) {
     const toolChoice = tc
       ? { desc: tc.desc, n: tc.choose ?? 1, from: (tc.from?.options ?? []).map((o) => (o.item?.name ?? '').replace(/^Tool:\s*/, '')).filter(Boolean) }
       : null;
-    out.backgrounds[slug(b.index, rs)] = { ...k, ...(toolChoice ? { toolChoice } : {}) };
+    const WORDS = ['', 'One', 'Two', 'Three', 'Four'];
+    const lc = b.language_options?.choose;
+    const languages = lc ? `${WORDS[lc] ?? lc} of your choice` : null;
+    out.backgrounds[slug(b.index, rs)] = { ...k, ...(toolChoice ? { toolChoice } : {}), ...(languages ? { languages } : {}) };
   }
 }
 for (const r of read('2014', 'Races'))

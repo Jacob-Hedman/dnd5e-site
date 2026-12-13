@@ -35,7 +35,7 @@ export const GET: APIRoute = () => {
     parent: s.parent?.slug ?? '', traits: (s.traits ?? []).map((t: any) => ({ n: t.name, t: plain(t.html) })), languages: (kits.languages as any)[s.slug] ?? null,
   }));
   const backgrounds = loadFull('background').map((b: any) => ({
-    slug: b.slug, name: b.name, rs: b.rs, source: b.source, skills: b.skills, tools: b.tools, languages: b.languages, ability_options: b.ability_options, feat: b.feat,
+    slug: b.slug, name: b.name, rs: b.rs, source: b.source, skills: b.skills, tools: b.tools, languages: b.languages ?? (kits.backgrounds as any)[b.slug]?.languages ?? null, ability_options: b.ability_options, feat: b.feat,
     equipment: b.equipment ?? null, kit: (kits.backgrounds as any)[b.slug] ?? null,
   }));
   const featList = loadFull('feat').map((f: any) => ({

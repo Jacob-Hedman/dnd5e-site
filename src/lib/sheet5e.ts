@@ -1332,9 +1332,12 @@ export function languagesWanted(sh: Sheet, race: { fixed: string[]; choose: numb
     const m = /\b(one|two|three|any one|any two)\b/i.exec(String(bgText ?? ''));
     return m && /choice|any/i.test(String(bgText ?? '')) ? WORD_N[m[1].replace(/^any\s+/i, '').toLowerCase()] ?? 0 : 0;
   })();
-  if (sh.ruleset === '2024') return 3 + bg;
+  // Class features that teach languages: Thieves' Cant (2024: it and one more), Druidic, 2024 Ranger Deft Explorer (two).
+  const has = (re: RegExp) => sh.features.some((f) => re.test(f.name.trim()));
+  const cls = (has(/^thieves'? cant$/i) ? (sh.ruleset === '2024' ? 2 : 1) : 0) + (has(/^druidic$/i) ? 1 : 0) + (sh.ruleset === '2024' && has(/^deft explorer$/i) ? 2 : 0);
+  if (sh.ruleset === '2024') return 3 + bg + cls;
   if (!race) return null;
-  return race.fixed.length + race.choose + bg;
+  return race.fixed.length + race.choose + bg + cls;
 }
 
 /** One thing a starting kit hands out. */
@@ -1458,4 +1461,26 @@ export function hpPerLevelOf(text: string | null | undefined): number {
   if (/hit point maximum increases by an amount equal to twice your (character )?level/i.test(t)) return 2;
   if (/hit point maximum increases by 1,? and it increases by 1 (again )?(every time|whenever) you gain a level/i.test(t)) return 1;
   return 0;
+}
+
+const COIN_CP = { pp: 1000, gp: 100, ep: 50, sp: 10, cp: 1 } as const;
+/** "10 gp", "5 sp", "1,500 gp" -> copper pieces (0 when it can't tell). */
+export function costCp(cost: string | null | undefined): number {
+  const m = /([\d,]+(?:\.\d+)?)\s*(pp|gp|ep|sp|cp)\b/i.exec(String(cost ?? ''));
+  return m ? Math.round(Number(m[1].replace(/,/g, '')) * COIN_CP[m[2].toLowerCase() as keyof typeof COIN_CP]) : 0;
+}
+/** Takes a price out of a purse. Null if it can't pay. Coins stay as they are when exact; otherwise the rest is given back as gp, sp and cp. */
+export function payCp(money: Sheet['money'], cp: number): Sheet['money'] | null {
+  const total = Object.entries(COIN_CP).reduce((t, [k, v]) => t + (money[k as keyof typeof COIN_CP] ?? 0) * v, 0);
+  if (cp > total) return null;
+  const out = { ...money };
+  let due = cp;
+  for (const k of ['cp', 'sp', 'ep', 'gp', 'pp'] as const) {
+    const use = Math.min(out[k], Math.floor(due / COIN_CP[k]));
+    out[k] -= use;
+    due -= use * COIN_CP[k];
+  }
+  if (!due) return out;
+  const rest = total - cp;
+  return { pp: 0, ep: 0, gp: Math.floor(rest / 100), sp: Math.floor((rest % 100) / 10), cp: rest % 10 };
 }
