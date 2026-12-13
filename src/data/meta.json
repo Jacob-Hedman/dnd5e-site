@@ -1,7 +1,7 @@
 {
  "edition": "5e",
- "builtAt": "2026-12-10T08:38:56.136Z",
- "db": "2026-12-10T08:38:07Z",
+ "builtAt": "2026-12-13T16:09:33.016Z",
+ "db": "2026-12-13T16:09:21Z",
  "sections": [
   {
    "kind": "class",
@@ -11,9 +11,9 @@
   },
   {
    "kind": "subclass",
-   "count": 139,
+   "count": 205,
    "r2014": 127,
-   "r2024": 12
+   "r2024": 78
   },
   {
    "kind": "class_option",
@@ -23,27 +23,27 @@
   },
   {
    "kind": "species",
-   "count": 198,
+   "count": 226,
    "r2014": 165,
-   "r2024": 33
+   "r2024": 61
   },
   {
    "kind": "background",
-   "count": 95,
+   "count": 168,
    "r2014": 91,
-   "r2024": 4
+   "r2024": 77
   },
   {
    "kind": "feat",
-   "count": 122,
+   "count": 327,
    "r2014": 105,
-   "r2024": 17
+   "r2024": 222
   },
   {
    "kind": "spell",
-   "count": 864,
+   "count": 1054,
    "r2014": 525,
-   "r2024": 339
+   "r2024": 529
   },
   {
    "kind": "equipment",
@@ -79,22 +79,35 @@
  "sources": [
   "Acquisitions Incorporated",
   "Adventures with Muk, Extra Life 2019",
+  "Arcana Unleashed",
+  "Astarion's Book of Hungers",
   "Baldur's Gate: Descent into Avernus",
   "Bigby Presents: Glory of the Giants",
   "Blood Hunter (Critical Role)",
   "Candlekeep Mysteries",
   "Curse of Strahd",
   "Curse of Strahd: Optional Backgrounds",
+  "D&D Beyond Drops: August 2026",
+  "D&D Beyond Drops: December 2026",
+  "D&D Beyond Drops: July 2026",
+  "D&D Beyond Drops: June 2026",
+  "D&D Beyond Drops: May 2026",
+  "D&D Beyond Drops: November 2026",
+  "D&D Beyond Drops: October 2026",
+  "D&D Beyond Drops: September 2026",
+  "DND Beyond Drops: July 2026",
   "Divine Contention",
   "Dragon+ Magazine: Issue 19",
   "Dragon+ Magazine: Issue 32",
   "Dragonlance: Shadow of the Dragon Queen",
   "Dungeon Master's Guide",
   "Dungeons and Dragons: Honor Among Thieves",
+  "Eberron: Forge of the Artificer",
   "Eberron: Rising from the Last War",
   "Elemental Evil Player's Companion",
   "Explorer's Guide to Wildemount",
   "Fizban's Treasury of Dragons",
+  "Forgotten Realms: Heroes of Faerun",
   "Ghosts of Saltmarsh",
   "Guildmaster's Guide to Ravnica",
   "Icewind Dale: Rime of the Frostmaiden",
@@ -103,6 +116,7 @@
   "Keys from the Golden Vault",
   "Legends of Runeterra: Dark Tides of Bilgewater",
   "Locathah Rising, Extra Life 2019",
+  "Lorwyn: First Light",
   "Lost Laboratory of Kwalish",
   "Monstrous Compendium Volume 2: Dragonlance Creatures",
   "Mordenkainen Presents: Monsters of the Multiverse",
@@ -114,7 +128,9 @@
   "Planescape: Adventures in the Multiverse",
   "Player's Handbook",
   "Princes of the Apocalypse",
+  "Project Lamordia",
   "Quests from the Infinite Staircase",
+  "Ravenloft: The Horrors Within",
   "SRD 5.1",
   "SRD 5.2.1",
   "Sleeping Dragon's Wake",
@@ -140,6 +156,7 @@
   "Waterdeep: Dragon Heist",
   "Waterdeep: Dungeon of the Mad Mage",
   "Wayfinder's Guide to Eberron",
+  "World of Warcraft",
   "Xanathar's Guide to Everything",
   "dnd5e.wikidot.com"
  ]
