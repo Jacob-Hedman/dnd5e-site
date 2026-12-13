@@ -444,3 +444,68 @@ test('feat choices read from the feat text', async () => {
   assert.deepEqual(expertiseOf([{ n: 'Scholar', t: 'Choose one of the following skills in which you have proficiency: Arcana, History, Investigation, Medicine, Nature, or Religion. You have Expertise in the chosen skill.' }]), { expertise: 1, expertiseFrom: ['Arcana', 'History', 'Investigation', 'Medicine', 'Nature', 'Religion'] });
   assert.deepEqual(expertiseOf([{ n: 'Expertise', t: 'two of your skill proficiencies' }]), { expertise: 2, expertiseFrom: [] });
 });
+
+test('starting equipment text becomes a kit', async () => {
+  const { kitFromText, picksFromText, findItem, categoryItems } = await import('../src/lib/sheet5e.ts');
+  const k = kitFromText("Choose A or B: (A) Spear, Shortbow, 20 Arrows, Healer's Kit, Quiver, Traveler's Clothes, 14 GP; or (B) 50 GP")!;
+  assert.equal(k.groups.length, 1);
+  assert.equal(k.groups[0].options.length, 2);
+  assert.deepEqual(k.groups[0].options[1].picks, [{ gp: 50 }]);
+  const a = k.groups[0].options[0].picks as any[];
+  assert.ok(a.some((p) => p.name === 'Arrows' && p.n === 20));
+  assert.ok(a.some((p) => p.gp === 14));
+  assert.ok(picksFromText('2 Daggers').some((p: any) => p.n === 2));
+  const eq = [
+    { name: 'Dagger', slug: 'dagger', rs: '2014', category: 'weapon', subcategory: 'Simple Melee Weapons' },
+    { name: 'Dagger', slug: 'dagger-2024', rs: '2024', category: 'weapon', subcategory: 'Melee Weapons' },
+    { name: 'Longsword', slug: 'longsword', rs: '2014', category: 'weapon', subcategory: 'Martial Melee Weapons' },
+    { name: 'Dice Set', slug: 'dice-set', rs: '2014', category: 'tool', subcategory: 'Gaming Sets' },
+  ];
+  assert.equal(findItem('Daggers', undefined, eq, '2024')?.slug, 'dagger-2024');
+  assert.equal(findItem('Dagger', 'dagger', eq, '2014')?.slug, 'dagger');
+  assert.deepEqual(categoryItems('Simple Weapons', eq, '2014').map((x) => x.name), ['Dagger']);
+  assert.deepEqual(categoryItems('Martial Weapons', eq, '2014').map((x) => x.name), ['Longsword']);
+  assert.deepEqual(categoryItems('Gaming Sets', eq, '2014').map((x) => x.name), ['Dice Set']);
+});
+
+test('languages: what is known and how many are owed', async () => {
+  const { languagesFromText, knownLanguages, languagesWanted } = await import('../src/lib/sheet5e.ts');
+  assert.deepEqual(languagesFromText('You can speak, read, and write Common, Elvish, and one extra language of your choice.'), { fixed: ['Common', 'Elvish'], choose: 1 });
+  const s = sheet({ ruleset: '2024' });
+  assert.equal(languagesWanted(s, null, null), 3);
+  s.profs.languages = 'Common, Dwarvish';
+  assert.deepEqual(knownLanguages(s), ['Common', 'Dwarvish']);
+  const o = sheet({ ruleset: '2014' });
+  assert.equal(languagesWanted(o, null, 'Two of your choice'), null);
+  assert.equal(languagesWanted(o, { fixed: ['Common', 'Elvish'], choose: 1 }, 'Two of your choice'), 5);
+});
+
+test('2024 Weapon Mastery and Fighting Style are counted', async () => {
+  const { masteryMax, fightingStyles } = await import('../src/lib/sheet5e.ts');
+  const s = sheet({ ruleset: '2024', classes: [cls({ slug: 'fighter-2024', name: 'Fighter', levels: 1, hitDie: 10 })] });
+  assert.equal(masteryMax(s, []), 0);
+  s.features = [
+    { name: 'Weapon Mastery', source: 'Fighter 1', text: '', uses: '' },
+    { name: 'Fighting Style', source: 'Fighter 1', text: '', uses: '' },
+  ] as any;
+  assert.equal(masteryMax(s, [{ slug: 'fighter-2024', levels: [{ x: { weapon_mastery: 3 } }] }]), 3);
+  const feats = [{ name: 'Defense', category: 'fighting style', rs: '2024' }];
+  assert.deepEqual([fightingStyles(s, feats).want, fightingStyles(s, feats).have], [1, 0]);
+  s.features.push({ name: 'Defense', source: 'Feat, Fighter 1', text: '', uses: '' } as any);
+  assert.equal(fightingStyles(s, feats).have, 1);
+});
+
+test('Defense adds 1 AC in armour; Tough and Dwarven Toughness add hit points', async () => {
+  const { hpPerLevelOf } = await import('../src/lib/sheet5e.ts');
+  assert.equal(hpPerLevelOf('Your Hit Point maximum increases by an amount equal to twice your character level when you gain this feat.'), 2);
+  assert.equal(hpPerLevelOf('Your hit point maximum increases by 1, and it increases by 1 every time you gain a level.'), 1);
+  const s = sheet({ classes: [cls({ slug: 'fighter', name: 'Fighter', levels: 2, hitDie: 10, hp: [10, 6] })], abilities: { con: { base: 10 } } });
+  const hp0 = derive(s).hpMax;
+  s.grants = [{ src: 'species', label: 'Dwarf', hp: 1 }] as any;
+  assert.equal(derive(s).hpMax, hp0 + 2);
+  s.inventory = [{ name: 'Chain Mail', kind: 'armor', ac: '16', equipped: true }] as any;
+  s.inventory = normalize({ ...s, inventory: s.inventory }).inventory;
+  const ac0 = derive(s).ac.total;
+  s.features = [{ name: 'Fighting Style: Defense', source: 'Fighter 1', text: '', uses: '' }] as any;
+  assert.equal(derive(s).ac.total, ac0 + 1);
+});

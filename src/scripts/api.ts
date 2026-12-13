@@ -138,8 +138,11 @@ export function ask(
       field.select();
     }
   };
+  // A new answer clears the last complaint ("Choose 1 skill" stays up no longer than the mistake).
+  const onChange = () => b.querySelector('[data-dlg-err]')?.remove();
   dlg.addEventListener('keydown', onKey);
   form.addEventListener('submit', onSubmit);
+  b.addEventListener('change', onChange);
   dlg.showModal();
   b.querySelector<HTMLElement>('input, select, textarea, button')?.focus();
   return new Promise((resolve) => {
@@ -148,6 +151,7 @@ export function ask(
       () => {
         dlg.removeEventListener('keydown', onKey);
         form.removeEventListener('submit', onSubmit);
+        b.removeEventListener('change', onChange);
         lastClose = dlg.returnValue;
         resolve(dlg.returnValue === 'ok' ? values() : null);
       },

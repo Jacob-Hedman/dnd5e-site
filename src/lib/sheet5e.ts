@@ -62,6 +62,8 @@ export interface Grant {
   weapons?: string[];
   tools?: string[];
   languages?: string[];
+  /** Extra hit points per character level (Dwarven Toughness 1, Tough 2). */
+  hp?: number;
 }
 
 /**
@@ -107,6 +109,8 @@ export interface Sheet {
   resUsed: Record<string, number>;
   profs: { armor: string; weapons: string; tools: string; languages: string };
   inventory: Item[];
+  /** 2024 Weapon Mastery: the kinds of weapon whose mastery property the character can use ("Greatsword"). */
+  masteries: string[];
   money: { cp: number; sp: number; ep: number; gp: number; pp: number };
   story: { personality: string; ideals: string; bonds: string; flaws: string; backstory: string; notes: string };
   /** Numbers typed over by hand ("init", "speed", "saves.dex", "skills.stealth", "passive.perception"); clear to go back to the calculation. */
@@ -199,6 +203,7 @@ export function normalize(raw: any): Sheet {
       name: s(x?.name), slug: s(x?.slug), kind: ['armor', 'shield', 'weapon', 'gear', 'magic'].includes(x?.kind) ? x.kind : 'gear',
       qty: n(x?.qty, 1), weight: n(x?.weight), equipped: !!x?.equipped, ac: s(x?.ac), acBonus: n(x?.acBonus), attuned: !!x?.attuned, attune: !!x?.attune, mods: normMods(x?.mods), notes: s(x?.notes), cost: s(x?.cost),
     })),
+    masteries: arr(r.masteries).map(s).filter(Boolean),
     money: { cp: n(r.money?.cp), sp: n(r.money?.sp), ep: n(r.money?.ep), gp: n(r.money?.gp), pp: n(r.money?.pp) },
     story: {
       personality: s(r.story?.personality), ideals: s(r.story?.ideals), bonds: s(r.story?.bonds), flaws: s(r.story?.flaws),
@@ -221,6 +226,7 @@ function normGrant(g: any): Grant {
   }
   const sv = list(g.saves)?.filter((a) => (ABILITIES as readonly string[]).includes(a)) as Ab[] | undefined;
   if (sv?.length) out.saves = sv;
+  if (n(g.hp)) out.hp = n(g.hp);
   return out;
 }
 
@@ -470,6 +476,8 @@ export function derive(sh: Sheet): Derived {
   let total = base;
   const acParts: [string, number][] = [[from, base]];
   if (shield) { total += (parseAc(shield.ac).base || 2) + shield.acBonus; acParts.push([shield.name || 'Shield', (parseAc(shield.ac).base || 2) + shield.acBonus]); }
+  // Fighting Style: Defense (2014 class option or 2024 feat): +1 AC while wearing armour.
+  if (armor && sh.features.some((f) => /^(fighting style:\s*)?defense$/i.test(f.name.trim()))) { total += 1; acParts.push(['Defense (fighting style)', 1]); }
   for (const i of worn) if (i !== armor && i !== shield && i.kind !== 'weapon' && i.acBonus) { total += i.acBonus; acParts.push([i.name || 'Item', i.acBonus]); }
   total += sh.combat.acMisc + fb('ac');
   acParts.push(['Misc', sh.combat.acMisc], [fxLabel('ac'), fb('ac')]);
@@ -485,7 +493,8 @@ export function derive(sh: Sheet): Derived {
   sh.classes.forEach((c, ci) => {
     for (let l = 1; l <= c.levels; l++) hpAuto += ci === 0 && l === 1 ? c.hitDie : c.hp[l - 1] > 0 ? Math.min(c.hp[l - 1], c.hitDie) : avgDie(c.hitDie);
   });
-  hpAuto += (mods.con + sh.combat.hpPerLevel) * level;
+  const hpGrant = sh.grants.reduce((t, g) => t + (g.hp ?? 0), 0);
+  hpAuto += (mods.con + sh.combat.hpPerLevel + hpGrant) * level;
   const hpMax = sh.combat.hpMaxOverride ?? Math.max(level ? level : 0, hpAuto + fb('hpmax'));
   const dice = new Map<number, number>();
   for (const c of sh.classes) if (c.levels > 0) dice.set(c.hitDie, (dice.get(c.hitDie) ?? 0) + c.levels);
@@ -526,7 +535,7 @@ export function derive(sh: Sheet): Derived {
   if (weight > capacity) notes.push('Carrying more than your capacity.');
 
   P('speed', ['Base speed', sh.combat.speed], [fxLabel('speed'), fb('speed')]);
-  P('hpMax', ['Hit dice (first die in full, then average or rolled)', hpAuto - (mods.con + sh.combat.hpPerLevel) * level], [`Con modifier × ${level}`, mods.con * level], [`Per level × ${level}`, sh.combat.hpPerLevel * level], [fxLabel('hpmax'), fb('hpmax')]);
+  P('hpMax', ['Hit dice (first die in full, then average or rolled)', hpAuto - (mods.con + sh.combat.hpPerLevel + hpGrant) * level], [`Con modifier × ${level}`, mods.con * level], [`Race and feats × ${level}`, hpGrant * level], [`Per level × ${level}`, sh.combat.hpPerLevel * level], [fxLabel('hpmax'), fb('hpmax')]);
   const ret = {
     level, pb, scores, mods, saves, skills, passive, init, ac: { total, from }, hpMax, hitDice, attacks, casting,
     slots: sl.slots, casterLevel: sl.casterLevel, multiclassSlots: sl.multiclass, pact,
@@ -833,6 +842,7 @@ export function applyLevel(sh: Sheet, p: LevelUp, ch: LevelChoices = {}): void {
   if ((p.asi || p.boon) && ch.feat) {
     const fs: Grant = { src: `${src}:feat`, label: `${ch.feat.name} (${label})` };
     if (ch.feat.ab && Object.keys(ch.feat.ab).length) fs.ab = ch.feat.ab;
+    if (hpPerLevelOf(ch.feat.t)) fs.hp = hpPerLevelOf(ch.feat.t);
     sh.grants.push(fs);
     addFeat(sh, ch.feat.name, `Feat, ${label}`, ch.feat.t);
   } else if (p.asi && ch.asi && Object.values(ch.asi).some((v) => v)) {
@@ -1284,4 +1294,168 @@ export function optionLimits(sh: Sheet, options: { slug: string; type: string; c
     }
   }
   return out;
+}
+
+// ============================================================================ starting equipment, languages, choices
+// Pure helpers for the build choices the rules ask for at character creation: the starting kit of the class and
+// background, the languages, a 2024 Fighting Style and Weapon Mastery. The sheet script draws the dialogs.
+
+export const STANDARD_LANGUAGES = ['Common', 'Common Sign Language', 'Draconic', 'Dwarvish', 'Elvish', 'Giant', 'Gnomish', 'Goblin', 'Halfling', 'Orc'];
+export const RARE_LANGUAGES = ['Abyssal', 'Celestial', 'Deep Speech', 'Druidic', 'Infernal', 'Primordial', 'Sylvan', "Thieves' Cant", 'Undercommon'];
+const ALL_LANGS = [...STANDARD_LANGUAGES, ...RARE_LANGUAGES, 'Aquan', 'Auran', 'Ignan', 'Terran', 'Gith', 'Leonin', 'Loxodon', 'Minotaur', 'Quori', 'Riedran', 'Sphinx', 'Vedalken', 'Grung', 'Aarakocra', 'Gnoll', 'Kraul', 'Merfolk', 'Sahuagin', 'Thri-kreen', 'Tortle', 'Yuan-ti', 'Bothii'];
+const WORD_N: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4 };
+
+/** "You can speak, read, and write Common, Elvish, and one extra language of your choice." -> the languages it names and how many more. */
+export function languagesFromText(text: string): { fixed: string[]; choose: number } {
+  const t = String(text ?? '');
+  const fixed = ALL_LANGS.filter((l) => new RegExp(`\\b${l.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(t) && !(l === 'Common' && /Common Sign/.test(t) && !/Common(?! Sign)/.test(t)));
+  const m = /\b(a|an|one|two|three|four)\s+(?:extra|other|additional|more)?\s*languages?\b[^.]*\b(?:choice|choose|agree)/i.exec(t) ?? /\b(a|an|one|two|three|four)\s+(?:extra|other|additional)\s+languages?\b/i.exec(t);
+  return { fixed, choose: m ? WORD_N[m[1].toLowerCase()] ?? 1 : 0 };
+}
+
+/** The languages written on the sheet: what the choices gave plus the hand-typed Languages line. */
+export function knownLanguages(sh: Sheet): string[] {
+  const out: string[] = [];
+  const add = (x: string) => { const v = x.trim(); if (v && !/^(none|—|-)$/i.test(v) && !out.some((y) => y.toLowerCase() === v.toLowerCase())) out.push(v); };
+  granted(sh).profs.languages.forEach((l) => String(l).split(/\s*(?:,|;|\band\b)\s*/).forEach(add));
+  sh.profs.languages.split(/\s*(?:,|;|\n)\s*/).forEach(add);
+  return out;
+}
+
+/**
+ * How many languages the character should know, as far as the sheet can tell: 2024 = Common plus two (a choice at
+ * creation, not the species'); 2014 = the race's (when the Codex says) plus the background's "two of your choice".
+ * Null when it can't tell (a race whose languages the Codex doesn't list).
+ */
+export function languagesWanted(sh: Sheet, race: { fixed: string[]; choose: number } | null, bgText: string | null | undefined): number | null {
+  const bg = (() => {
+    const m = /\b(one|two|three|any one|any two)\b/i.exec(String(bgText ?? ''));
+    return m && /choice|any/i.test(String(bgText ?? '')) ? WORD_N[m[1].replace(/^any\s+/i, '').toLowerCase()] ?? 0 : 0;
+  })();
+  if (sh.ruleset === '2024') return 3 + bg;
+  if (!race) return null;
+  return race.fixed.length + race.choose + bg;
+}
+
+/** One thing a starting kit hands out. */
+export type KitPick =
+  | { n: number; name: string; idx?: string }
+  | { gp?: number; sp?: number; cp?: number }
+  | { n: number; any: string[]; desc?: string }
+  | { n: number; oneOf: { name: string; idx?: string; n?: number }[]; desc?: string };
+export interface Kit { fixed: KitPick[]; groups: { desc: string; options: { picks: KitPick[] }[] }[] }
+
+const WORDNUM = /^(a|an|one|two|three|four|five|six|seven|eight|nine|ten|twenty)\b\s*/i;
+const NUMS: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, twenty: 20 };
+/** "20 Arrows", "a pouch containing 10 gp", "14 GP" -> picks. */
+export function picksFromText(list: string): KitPick[] {
+  const out: KitPick[] = [];
+  const parts = String(list)
+    .replace(/\.\s*$/, '')
+    .split(/\s*,\s*(?:and\s+)?|\s*;\s*|\s+and\s+(?=(?:a|an|one|two|\d+)\b)/i)
+    .map((x) => x.trim())
+    .filter(Boolean);
+  for (let p of parts) {
+    p = p.replace(/^and\s+/i, '');
+    const coin = /(\d+)\s*(gp|sp|cp)\b/i.exec(p);
+    if (coin) {
+      out.push({ [coin[2].toLowerCase()]: Number(coin[1]) } as KitPick);
+      const rest = p.replace(/\s*(containing|with)\s+\d+\s*(gp|sp|cp)\b.*/i, '').replace(/^\d+\s*(gp|sp|cp)\b.*$/i, '').trim();
+      if (rest) out.push({ n: 1, name: rest.replace(WORDNUM, '').replace(/^\w/, (m) => m.toUpperCase()) });
+      continue;
+    }
+    let n = 1;
+    const d = /^(\d+)\s+/.exec(p);
+    if (d) { n = Number(d[1]); p = p.slice(d[0].length); }
+    else {
+      const w = WORDNUM.exec(p);
+      if (w) { n = NUMS[w[1].toLowerCase()] ?? 1; p = p.slice(w[0].length); }
+    }
+    p = p.replace(/^(set of|suit of)\s+/i, '').trim();
+    if (p) out.push({ n, name: p.replace(/^\w/, (m) => m.toUpperCase()) });
+  }
+  return out;
+}
+
+/** A background's equipment as written ("Choose A or B: (A) …; or (B) 50 GP", or a 2014 list) -> a kit. */
+export function kitFromText(text: string | null | undefined): Kit | null {
+  const t = String(text ?? '').trim();
+  if (!t) return null;
+  const opts = [...t.matchAll(/\(([A-C])\)\s*([^()]+?)(?=;?\s*(?:or\s*)?\([A-C]\)|$)/g)].map((m) => m[2].replace(/;?\s*or\s*$/i, '').trim());
+  if (opts.length > 1) return { fixed: [], groups: [{ desc: t, options: opts.map((o) => ({ picks: picksFromText(o) })) }] };
+  return { fixed: [], groups: [{ desc: t, options: [{ picks: picksFromText(t) }] }] };
+}
+
+const norm = (x: string) => x.toLowerCase().replace(/\(.*?\)/g, '').replace(/[^a-z]/g, '');
+/** The Codex item a kit names ("Arrows", "Dungeoneer's Pack", "Clothes, Traveler's"), in the sheet's rules first. */
+export function findItem<T extends { name: string; slug: string; rs: string }>(name: string, idx: string | undefined, all: T[], rs: string): T | null {
+  const want = norm(name);
+  const tries = [want, want.replace(/s$/, ''), `${want}s`, want.replace(/es$/, '')];
+  for (const pass of [rs, rs === '2024' ? '2014' : '2024']) {
+    const pool = all.filter((x) => x.rs === pass);
+    if (idx) {
+      const bySlug = pool.find((x) => x.slug === (pass === '2024' ? `${idx}-2024` : idx));
+      if (bySlug) return bySlug;
+    }
+    for (const w of tries) {
+      const hit = pool.find((x) => norm(x.name) === w);
+      if (hit) return hit;
+    }
+  }
+  return null;
+}
+
+const MUSIC = /^(bagpipes|drum|dulcimer|flute|horn|lute|lyre|pan flute|shawm|viol)$/i;
+const GAMING = /^(dice( set)?|playing card set|playing cards|dragonchess( set)?|three-dragon ante( set)?)$/i;
+const ARTISAN = /(supplies|tools|utensils)$/i;
+const NOT_ARTISAN = /^(thieves'|navigator's|disguise|forgery|herbalism|poisoner's)/i;
+/** Items of an equipment category a kit offers ("Martial Weapons", "Musical Instruments", "Holy Symbols"). */
+export function categoryItems<T extends { name: string; rs: string; category: string; subcategory?: string | null }>(cat: string, all: T[], rs: string): T[] {
+  const pool = all.filter((x) => x.rs === rs);
+  const sub = (x: T) => String(x.subcategory ?? '');
+  const isW = (x: T) => x.category === 'weapon' || (rs === '2024' && /^quarterstaff$/i.test(x.name));
+  const simple = (x: T) => isW(x) && (rs === '2014' ? /^simple/i.test(sub(x)) : /^(melee weapons|ranged weapons|arcane foci)$/i.test(sub(x)));
+  const c = cat.toLowerCase();
+  const test: (x: T) => boolean =
+    c === 'simple weapons' ? simple
+    : c === 'simple melee weapons' ? (x) => simple(x) && !/ranged/i.test(sub(x))
+    : c === 'martial weapons' ? (x) => isW(x) && /^martial/i.test(sub(x))
+    : c === 'martial melee weapons' ? (x) => isW(x) && /^martial melee/i.test(sub(x))
+    : c === 'musical instruments' ? (x) => x.category === 'tool' && (/musical/i.test(sub(x)) || MUSIC.test(x.name))
+    : c === 'gaming sets' ? (x) => x.category === 'tool' && (/gaming/i.test(sub(x)) || GAMING.test(x.name))
+    : c === "artisan's tools" ? (x) => x.category === 'tool' && (/artisan/i.test(sub(x)) || (rs === '2014' && ARTISAN.test(x.name) && !NOT_ARTISAN.test(x.name)))
+    : c === 'arcane foci' ? (x) => /arcane foci/i.test(sub(x)) || /^(crystal|orb|rod|staff|wand)$/i.test(x.name)
+    : c === 'druidic foci' ? (x) => /druidic foci/i.test(sub(x)) || /^(sprig of mistletoe|totem|wooden staff|yew wand)$/i.test(x.name)
+    : c === 'holy symbols' ? (x) => /^(amulet|emblem|reliquary)$/i.test(x.name)
+    : (x) => sub(x).toLowerCase() === c;
+  return pool.filter(test).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** 2024 Weapon Mastery: how many kinds of weapon the classes let the character master (0 = none). */
+export function masteryMax(sh: Sheet, classes: { slug: string; levels: { x?: Record<string, unknown> }[] }[]): number {
+  let max = 0;
+  for (const c of sh.classes) {
+    if (c.levels <= 0 || !c.slug.endsWith('-2024')) continue;
+    if (!sh.features.some((f) => /^weapon mastery$/i.test(f.name) && f.source.startsWith(`${c.name} `))) continue;
+    const x = classes.find((r) => r.slug === c.slug)?.levels?.[c.levels - 1]?.x ?? {};
+    max = Math.max(max, Number(x.weapon_mastery) || 2);
+  }
+  return max;
+}
+
+/** 2024 Fighting Style: how many the class features ask for, and how many fighting-style feats the sheet has. */
+export function fightingStyles(sh: Sheet, feats: { name: string; category?: string | null; rs: string }[]): { want: number; have: number; source: string } {
+  const styles = new Set(feats.filter((f) => /fighting/i.test(f.category ?? '')).map((f) => f.name.toLowerCase()));
+  const asks = sh.features.filter((f) => /^(fighting style|additional fighting style)$/i.test(f.name) && !/^feat,/i.test(f.source));
+  const have = sh.features.filter((f) => styles.has(f.name.toLowerCase())).length;
+  // 2014 fighting styles are class options (talents), counted by optionLimits.
+  return { want: sh.ruleset === '2024' ? asks.length : 0, have, source: asks[asks.length - 1]?.source ?? '' };
+}
+
+/** Extra hit points per level a trait or feat gives: Dwarven Toughness 1, Tough 2 (0 when none). */
+export function hpPerLevelOf(text: string | null | undefined): number {
+  const t = String(text ?? '');
+  if (/hit point maximum increases by an amount equal to twice your (character )?level/i.test(t)) return 2;
+  if (/hit point maximum increases by 1,? and it increases by 1 (again )?(every time|whenever) you gain a level/i.test(t)) return 1;
+  return 0;
 }
