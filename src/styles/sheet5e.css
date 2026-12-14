@@ -40,7 +40,10 @@
 .s5-lv { margin: 16px 0 4px; font: 800 14px var(--font-sans); text-transform: uppercase; border-bottom: 2px solid #000; }
 .s5-spells td:first-child { width: 30px; }
 .s5-spells .s5-sn { font-weight: 700; }
-.s5-spells td:last-child, .s5-attacks td:last-child, .s5-inv td:last-child, .s5-classes td:last-child { width: 34px; }
+.s5-spells td:last-child, .s5-attacks td:last-child, .s5-inv td:last-child { width: 34px; }
+/* The class row's last button says Change or Remove: as wide as its word (the 26px of a × button cut it off). */
+.s5-classes td:last-child { width: 1%; white-space: nowrap; }
+.cs-t.s5-classes td > button[data-del] { width: auto; }
 .s5-x { padding: 2px 7px; }
 .s5-x:hover { background: var(--color-red); color: #fff; }
 .s5-scroll { overflow-x: auto; }
@@ -329,7 +332,7 @@ tr:hover td .s5-fxb, td .s5-fxb:focus-visible { opacity: 1; }
 .s5-ov.is-ov, .s5-ov:not(:placeholder-shown) { background: #fff4d6; }
 output.is-typed { text-decoration: underline wavy #b07d00; text-underline-offset: 3px; }
 /* The calculation card. */
-.s5-cc { position: absolute; z-index: 60; max-width: 320px; background: #fff; color: #000; border: 2px solid #000; box-shadow: 4px 4px 0 rgba(0, 0, 0, .2); padding: 8px 10px; font: 400 13px/1.35 var(--font-sans); pointer-events: none; }
+.s5-cc { position: absolute; z-index: 75; max-width: 320px; background: #fff; color: #000; border: 2px solid #000; box-shadow: 4px 4px 0 rgba(0, 0, 0, .2); padding: 8px 10px; font: 400 13px/1.35 var(--font-sans); pointer-events: none; }
 .s5-cc-h { display: flex; justify-content: space-between; gap: 12px; margin: 0 0 4px; font: 700 12px var(--font-mono); text-transform: uppercase; }
 .s5-cc-h b { font-size: 16px; }
 .s5-cc table { border-collapse: collapse; width: 100%; }
@@ -483,3 +486,8 @@ body:has(.s5-savebtn:not([hidden])) #to-top { right: max(16px, env(safe-area-ins
 .s5-kitsel { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 6px 24px; }
 .s5-kitsel select { max-width: 100%; }
 .s5-mastery small { color: var(--color-faint); }
+
+/* Touch screens: fields at 16px or more, so iPhones don't zoom the page in on every tap into a field. */
+@media (pointer: coarse) {
+  .cs-sheet :is(input, select, textarea):not(.cs-hf > *), .cs-hpq input, [data-sheet5e] .s5-qe :is(input, select) { font-size: 16px; }
+}
