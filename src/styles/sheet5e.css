@@ -291,6 +291,7 @@ tr:hover td .s5-fxb, td .s5-fxb:focus-visible { opacity: 1; }
 .is-play .s5-feats:not(.is-open) .s5-feat:not(.is-open) .s5-rt p { display: inline; }
 .is-play .s5-feats:not(.is-open) .s5-feat:not(.is-open) .s5-rt p + p::before { content: ' '; }
 .is-play .s5-feats .s5-feat.is-open .s5-rt { cursor: zoom-out; }
+.is-play .s5-feats .s5-feat[data-frow] > .s5-feat-h { cursor: pointer; }
 .s5-feat.is-heading { border-bottom: 2px solid #000; padding-top: 10px; break-after: avoid; }
 .s5-feat.is-heading .s5-feat-h { display: flex; align-items: center; gap: 6px; }
 .s5-feat.is-heading .s5-fname { text-transform: uppercase; font-weight: 800 !important; }
