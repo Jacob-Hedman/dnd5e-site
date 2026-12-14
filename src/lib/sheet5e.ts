@@ -680,6 +680,8 @@ export interface LevelUp {
   asi: boolean;
   /** This level gives an Epic Boon feat (2024, level 19). */
   boon: boolean;
+  /** Sorcerer: how many new Metamagic options this level gives (picked from the class options, kept as talents). */
+  metamagic: number;
   /** Skills this level's Expertise feature doubles (0 when none). */
   expertise: number;
   /** The skills that Expertise may go to, when the feature names them (Wizard Scholar); empty = any proficient skill. */
@@ -737,12 +739,15 @@ export function planLevel(sh: Sheet, cls: RClass, subs: RSub[], scores?: Record<
     ...ownPlain.filter((f) => !ASI.test(f.n) && !BOON.test(f.n)).map((f) => ({ n: f.n, t: f.t, sub: false })),
     ...subPlain.map((f) => ({ n: f.n, t: f.t, sub: true })),
   ];
-  const options = [...o1, ...o2];
+  // Metamagic is several picks from the class options (two at once), not the one-of choice the feature list implies.
+  const options = [...o1, ...o2].filter((o) => o.parent !== 'Metamagic');
+  const isSorc = cls.slug.replace(/-2024$/, '') === 'sorcerer';
   const pickSubclass = !have?.subclass && (cls.subclass_level ? level >= cls.subclass_level : own.some((f) => SUBCLASS_PLACEHOLDER.test(f.n)));
   return {
     cls, level, first, multiclass, problems: [...new Set(problems)], features, options, pickSubclass,
     asi: own.some((f) => ASI.test(f.n)),
     boon: own.some((f) => BOON.test(f.n)),
+    metamagic: isSorc ? metamagicKnown(cls.rs, level) - metamagicKnown(cls.rs, level - 1) : 0,
     ...expertiseOf([...own, ...subOwn]),
     skills: level !== 1 ? null : first ? b?.skills ?? null : b?.mc.skills ?? null,
     profs: level !== 1 ? [] : first ? b?.profs ?? [] : b?.mc.profs ?? [],
@@ -781,6 +786,8 @@ export interface LevelChoices {
   options?: Record<string, string>;
   /** Skills chosen for this level's Expertise. */
   expertise?: string[];
+  /** Metamagic options picked at this level (class options; added as talents). */
+  metamagic?: { name: string; slug: string; t: string }[];
 }
 
 /**
@@ -849,6 +856,10 @@ export function applyLevel(sh: Sheet, p: LevelUp, ch: LevelChoices = {}): void {
     const isSub = !p.cls.features.some((f) => f.n === o.parent && f.l === p.level);
     if (pick) addFeat(sh, pick.n, isSub ? `${c.subclass} ${p.level}` : label, pick.t);
   }
+  for (const m of (ch.metamagic ?? []).slice(0, p.metamagic)) {
+    if (sh.talents.some((t) => t.slug === m.slug)) continue;
+    sh.talents.push({ name: m.name, slug: m.slug, source: `Metamagic · ${label}`, text: m.t, uses: '' });
+  }
   if ((p.asi || p.boon) && ch.feat) {
     const fs: Grant = { src: `${src}:feat`, label: `${ch.feat.name} (${label})` };
     if (ch.feat.ab && Object.keys(ch.feat.ab).length) fs.ab = ch.feat.ab;
@@ -879,6 +890,7 @@ export function removeLevel(sh: Sheet, index: number): void {
   if (src) sh.grants = sh.grants.filter((g) => g.src !== src && !g.src.startsWith(`${src}:`));
   const tags = new Set([`${c.name} ${L}`, `Feat, ${c.name} ${L}`, c.subclass ? `${c.subclass} ${L}` : '']);
   sh.features = sh.features.filter((f) => !tags.has(f.source));
+  sh.talents = sh.talents.filter((t) => t.source !== `Metamagic · ${c.name} ${L}`);
   if (subHere && c.subclass) {
     const sub = c.subclass;
     sh.features = sh.features.filter((f) => !(f.source.startsWith(`${sub} `) && /^\d+$/.test(f.source.slice(sub.length + 1))));
@@ -1277,24 +1289,39 @@ export function magicItemFromCodex(x: { slug: string; name: string; type?: strin
 
 /** Class options that are picked and kept (not spells): how many each class lets you know now, and how many the sheet has. */
 export interface OptionLimit { type: string; cls: string; label: string; max: number; have: number }
+/** Metamagic options a sorcerer of this level knows: 2014 two at 3rd, +1 at 10th and 17th; 2024 two at 2nd, +2 at 10th and 17th. */
+export function metamagicKnown(rs: string, L: number): number {
+  const table: [number, number][] = rs === '2024' ? [[2, 2], [10, 4], [17, 6]] : [[3, 2], [10, 3], [17, 4]];
+  return table.reduce((n, [lv, v]) => (L >= lv ? v : n), 0);
+}
 export function optionLimits(sh: Sheet, options: { slug: string; type: string; cls?: string }[]): OptionLimit[] {
   const at = (L: number, table: [number, number][]) => table.reduce((n, [lv, v]) => (L >= lv ? v : n), 0);
   const bySlug = new Map(options.map((o) => [o.slug, o]));
   // Counted per class: a fighter/paladin's fighting styles are two separate choices.
-  const have = (type: string, cls: string) => sh.talents.filter((t) => {
-    const o = t.slug ? bySlug.get(t.slug) : undefined;
-    return o && o.type === type && (!o.cls || o.cls.toLowerCase() === cls.toLowerCase());
-  }).length;
+  // Older level-ups wrote a pick as a feature ("Metamagic: Twinned Spell" from "Sorcerer 3"): those count too.
+  // Counted by name, so a pick that is both a talent and such a feature counts once.
+  const have = (type: string, cls: string) => new Set([
+    ...sh.talents.filter((t) => {
+      const o = t.slug ? bySlug.get(t.slug) : undefined;
+      return o && o.type === type && (!o.cls || o.cls.toLowerCase() === cls.toLowerCase());
+    }).map((t) => t.name.trim().toLowerCase()),
+    ...sh.features.filter((f) => f.name.startsWith(`${type}: `) && f.source.toLowerCase().startsWith(cls.toLowerCase())).map((f) => f.name.slice(type.length + 2).trim().toLowerCase()),
+  ]).size;
   const out: OptionLimit[] = [];
   const push = (type: string, cls: string, label: string, max: number) => max > 0 && out.push({ type, cls, label, max, have: have(type, cls) });
   for (const c of sh.classes) {
-    if (c.levels <= 0 || c.slug.endsWith('-2024')) continue;
+    if (c.levels <= 0) continue;
     const L = c.levels, b = baseSlug(c);
+    // 2024: only Metamagic is a class option here (the others are feats or not in the Codex yet).
+    if (c.slug.endsWith('-2024')) {
+      if (b === 'sorcerer') push('Metamagic', c.name, 'metamagic options', metamagicKnown('2024', L));
+      continue;
+    }
     if (b === 'warlock') push('Eldritch Invocation', c.name, 'eldritch invocations', at(L, [[2, 2], [5, 3], [7, 4], [9, 5], [12, 6], [15, 7], [18, 8]]));
     if (b === 'fighter' && /battle ?master/i.test(c.subclass)) push('Battle Master Maneuver', c.name, 'maneuvers', at(L, [[3, 3], [7, 5], [10, 7], [15, 9]]));
     if (b === 'fighter') push('Fighting Style', c.name, 'fighting styles', at(L, [[1, 1], ...(/champion/i.test(c.subclass) ? [[10, 2] as [number, number]] : [])]));
     if (b === 'paladin' || b === 'ranger') push('Fighting Style', c.name, 'fighting styles', at(L, [[2, 1]]));
-    if (b === 'sorcerer') push('Metamagic', c.name, 'metamagic options', at(L, [[3, 2], [10, 3], [17, 4]]));
+    if (b === 'sorcerer') push('Metamagic', c.name, 'metamagic options', metamagicKnown('2014', L));
     if (b === 'fighter' && /rune ?knight/i.test(c.subclass)) push('Rune', c.name, 'runes', at(L, [[3, 2], [7, 3], [10, 4], [15, 5]]));
     if (b === 'artificer') push('Artificer Infusion', c.name, 'infusions', at(L, [[2, 4], [6, 6], [10, 8], [14, 10], [18, 12]]));
     if (b === 'monk' && /four elements/i.test(c.subclass)) push('Elemental Discipline', c.name, 'elemental disciplines', at(L, [[3, 1], [6, 2], [11, 3], [17, 4]]));
