@@ -539,3 +539,33 @@ test('weapon proficiency comes from weapon training', async () => {
   const s = sheet({ classes: [cls({ slug: 'wizard', name: 'Wizard', levels: 1, hitDie: 6 })], profs: { weapons: 'Daggers, quarterstaffs' }, attacks: [{ name: 'Greatsword', ability: 'str', prof: true, damage: '2d6' }] });
   assert.equal(derive(s).attacks[0].toHit, 0);
 });
+
+test('Features tab groups by origin and folds repeated levels', async () => {
+  const { groupFeatures } = await import('../src/lib/sheet5e.ts');
+  const f = (name: string, source: string) => ({ name, source, text: '', uses: '' });
+  const s = sheet({
+    classes: [{ name: 'Cleric', levels: 8, subclass: 'Forge Domain' }],
+    species: { name: 'Hill Dwarf' },
+    background: { name: 'Acolyte' },
+    features: [
+      f('Darkvision', 'Hill Dwarf'), f('Spellcasting', 'Cleric 1'), f('Divine Domain', 'Cleric 1'),
+      f('Domain Spells', 'Cleric 1'), f('Blessing of the Forge', 'Forge Domain 1'), f('Domain Spells', 'Cleric 5'),
+      f('Destroy Undead (CR 1/2 or below)', 'Cleric 5'), f('Divine Domain feature', 'Cleric 6'), f('Soul of the Forge', 'Forge Domain 6'),
+      f('Domain Spells', 'Cleric 7'), f('Destroy Undead (CR 1 or below)', 'Cleric 8'), f('Shelter of the Faithful', 'Acolyte'),
+      f('Alert', 'Feat, Cleric 4'), f('Tough', 'Acolyte (background feat)'), f('Lucky charm', ''),
+    ],
+  });
+  const g = groupFeatures(s)!;
+  assert.deepEqual(g.map((x) => x.title), ['Cleric 8', 'Forge Domain', 'Race: Hill Dwarf', 'Background: Acolyte', 'Feats', 'Other']);
+  const cl = g[0].rows.map((r) => [s.features[r.i].name, r.source]);
+  assert.deepEqual(cl, [['Spellcasting', 'Cleric 1'], ['Domain Spells', 'Cleric 1, 5, 7'], ['Destroy Undead (CR 1 or below)', 'Cleric 5, 8']]);
+  const hidden = g[0].rows.flatMap((r) => r.hidden.map((j) => s.features[j].name)).sort();
+  assert.deepEqual(hidden, ['Destroy Undead (CR 1/2 or below)', 'Divine Domain', 'Divine Domain feature', 'Domain Spells', 'Domain Spells']);
+  assert.equal(g[1].sub, true);
+  assert.deepEqual(g[4].rows.map((r) => s.features[r.i].name), ['Alert', 'Tough']);
+  // Every feature is still on the page once (shown or folded).
+  assert.equal(g.flatMap((x) => x.rows.flatMap((r) => [r.i, ...r.hidden])).length, s.features.length);
+  // The player's own headings keep their order.
+  s.features.push({ name: 'Mine', source: '', text: '', uses: '', heading: true });
+  assert.equal(groupFeatures(s), null);
+});

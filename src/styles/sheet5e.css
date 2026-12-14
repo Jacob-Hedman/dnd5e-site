@@ -295,6 +295,13 @@ tr:hover td .s5-fxb, td .s5-fxb:focus-visible { opacity: 1; }
 .s5-feat.is-heading .s5-feat-h { display: flex; align-items: center; gap: 6px; }
 .s5-feat.is-heading .s5-fname { text-transform: uppercase; font-weight: 800 !important; }
 .s5-feat.is-heading .s5-edit.s5-fname { flex: 1; }
+/* Automatic groups (class, subclass, race, background, feats); a subclass sits under its class with a lighter rule. */
+.s5-feat.s5-fgroup { padding-top: 14px; }
+.s5-feats > .s5-feat.s5-fgroup:first-child { padding-top: 0; }
+.s5-feat.s5-fgroup.is-sub { border-bottom-width: 1px; padding-top: 8px; }
+.s5-feat.s5-fgroup.is-sub .s5-fname { font-size: .92em; }
+/* Earlier levels of a feature that improves (and the subclass placeholders) fold into the shown row; Edit mode lists them. */
+.is-play .s5-feat.s5-dupe { display: none; }
 .s5-ltools { display: flex; gap: 12px; align-items: center; margin: 6px 0; flex-wrap: wrap; }
 .s5-ffind { flex: 0 1 280px; }
 .s5-ffind input { width: 100%; }

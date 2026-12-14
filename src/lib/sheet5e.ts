@@ -1518,3 +1518,95 @@ export function weaponProficient(name: string, training: string[], typed: string
   const forms = [base, `${base}s`, words.reverse().join(' '), `${words.join(' ')}s`];
   return forms.some((f) => have.includes(f));
 }
+
+/** One heading on the Features tab and the rows under it (indexes into `sh.features`). */
+export interface FeatureGroup {
+  title: string;
+  /** A subclass heading under its class. */
+  sub?: boolean;
+  rows: { i: number; source: string; hidden: number[] }[];
+}
+
+const FEAT_SRC = /^feat\b|\((?:background|race) feat\)$/i;
+/** "Destroy Undead (CR 1/2 or below)" and "Destroy Undead (CR 1 or below)" are one feature that improves. */
+const baseName = (n: string) => n.replace(/\s*\([^)]*\)\s*$/, '').trim().toLowerCase();
+
+/**
+ * The Features tab grouped by where each feature came from: each class (its subclass under it), the race,
+ * the background, feats, then the rest. A feature listed at several levels (Domain Spells at 1, 3, 5…;
+ * Destroy Undead at 5 and 8) shows once, as its highest-level entry; the generic "Divine Domain feature"
+ * rows go once the subclass is chosen. Nothing is removed from the sheet: `hidden` lists the rows folded
+ * into each shown row (Edit mode still shows them). Returns null when the player made their own headings.
+ */
+export function groupFeatures(sh: Sheet): FeatureGroup[] | null {
+  if (sh.features.some((f) => f.heading)) return null;
+  const lc = (s: string) => s.trim().toLowerCase();
+  type Bucket = { title: string; sub?: boolean; prefix: string; ids: number[]; subclass?: string };
+  const classes: Bucket[] = [];
+  const subs: Bucket[] = [];
+  for (const c of sh.classes) {
+    classes.push({ title: `${c.name}${c.levels ? ` ${c.levels}` : ''}`, prefix: c.name, ids: [], subclass: c.subclass });
+    subs.push({ title: c.subclass, sub: true, prefix: c.subclass, ids: [] });
+  }
+  const species: Bucket = { title: `${sh.ruleset === '2024' ? 'Species' : 'Race'}${sh.species.name ? `: ${sh.species.name}` : ''}`, prefix: '', ids: [] };
+  const background: Bucket = { title: `Background${sh.background.name ? `: ${sh.background.name}` : ''}`, prefix: '', ids: [] };
+  const feats: Bucket = { title: 'Feats', prefix: '', ids: [] };
+  const other: Bucket = { title: classes.length || sh.species.name || sh.background.name ? 'Other' : 'Features', prefix: '', ids: [] };
+  sh.features.forEach((f, i) => {
+    const s = lc(f.source);
+    if (FEAT_SRC.test(f.source)) return feats.ids.push(i);
+    const pre = s.replace(/\s+\d+$/, '');
+    const ci = classes.findIndex((c) => c.prefix && lc(c.prefix) === pre);
+    if (ci >= 0) return classes[ci].ids.push(i);
+    const si = subs.findIndex((c) => c.prefix && lc(c.prefix) === pre);
+    if (si >= 0) return subs[si].ids.push(i);
+    if (s && sh.species.name && s === lc(sh.species.name)) return species.ids.push(i);
+    if (s && sh.background.name && s === lc(sh.background.name)) return background.ids.push(i);
+    other.ids.push(i);
+  });
+  const lvl = (i: number) => Number(/\s(\d+)$/.exec(sh.features[i].source)?.[1] ?? 0);
+  const rows = (b: Bucket): FeatureGroup['rows'] => {
+    const ids = b.prefix ? [...b.ids].sort((x, y) => lvl(x) - lvl(y) || x - y) : b.ids;
+    const placeholder = (n: string) => /^subclass features?$/i.test(n.trim()) || SUBCLASS_PLACEHOLDER.test(n.trim().replace(/\s+features?$/i, ''));
+    const out: FeatureGroup['rows'] = [];
+    const byName = new Map<string, { row: FeatureGroup['rows'][number]; all: number[] }>();
+    const spare: number[] = [];
+    for (const i of ids) {
+      const f = sh.features[i];
+      if (b.subclass && placeholder(f.name)) {
+        spare.push(i);
+        continue;
+      }
+      const k = b.prefix ? baseName(f.name) : '';
+      const prev = k ? byName.get(k) : undefined;
+      if (prev) {
+        // The later (higher-level) entry is the one shown; the earlier ones fold into it.
+        prev.row.hidden.push(prev.row.i);
+        prev.row.i = i;
+        prev.all.push(i);
+        const ls = [...new Set(prev.all.map(lvl).filter(Boolean))];
+        prev.row.source = ls.length ? `${b.prefix} ${ls.join(', ')}` : f.source;
+        continue;
+      }
+      const r = { i, source: f.source, hidden: [] as number[] };
+      out.push(r);
+      if (k) byName.set(k, { row: r, all: [i] });
+    }
+    // The subclass placeholders ride on the class's first row, so Edit mode can still delete them.
+    if (spare.length) {
+      if (out.length) out[0].hidden.push(...spare);
+      else out.push(...spare.map((i) => ({ i, source: sh.features[i].source, hidden: [] })));
+    }
+    return out;
+  };
+  const groups: FeatureGroup[] = [];
+  const add = (b: Bucket) => {
+    if (b.ids.length) groups.push({ title: b.title, ...(b.sub ? { sub: true } : {}), rows: rows(b) });
+  };
+  classes.forEach((c, k) => {
+    add(c);
+    add(subs[k]);
+  });
+  [species, background, feats, other].forEach(add);
+  return groups;
+}
