@@ -814,6 +814,8 @@
   .cs-dlg::backdrop { background: rgba(0, 0, 0, .35); }
   .cs-dlg h2 { margin: 0 0 10px; font: 900 18px var(--font-sans); text-transform: uppercase; }
   .cs-dlg menu { display: flex; justify-content: flex-end; gap: 8px; padding: 0; margin: 14px 0 0; }
+  /* A dialog taller than the screen (phones) scrolls; its buttons stay in view at the bottom. */
+  .cs-dlg > form > menu:last-child { position: sticky; bottom: -16px; z-index: 2; margin: 14px -16px -16px; padding: 10px 16px 16px; background: #fff; }
   .cs-dlg .cs-hf { margin: 8px 0; }
   .cs-dlg input { font: 400 16px var(--font-sans); border: 0; border-bottom: 1px solid #000; padding: 4px 0; width: 100%; }
   .cs-dlg select { max-width: 100%; }

@@ -1116,7 +1116,7 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
       typed != null ? `<p class="s5-cc-ov">Set by hand. The calculation gives <b>${sg ? signed(typed) : typed}</b>; clear the field in Edit mode to use it.</p>` : ''
     }<table>${ps.map((x, i) => `<tr><td>${fmt(x.value, i === 0)}</td><th>${esc(x.label)}</th></tr>`).join('')}</table>`;
   };
-  const ccShow = (el: HTMLElement) => {
+  const ccShow = (el: HTMLElement, above = false) => {
     const html = ccHtml(ccKey(el));
     if (!html) return ccHide();
     ccAt = el;
@@ -1126,7 +1126,8 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
     const r = el.getBoundingClientRect();
     const w = cc.offsetWidth, h = cc.offsetHeight;
     const left = Math.max(8, Math.min(window.innerWidth - w - 8, r.left + r.width / 2 - w / 2));
-    const top = r.bottom + 6 + h > window.innerHeight && r.top - h - 6 > 0 ? r.top - h - 6 : r.bottom + 6;
+    // After a tap-to-roll the result shows at the bottom of the screen, so the card goes above the number when it fits.
+    const top = (above || r.bottom + 6 + h > window.innerHeight) && r.top - h - 6 > 0 ? r.top - h - 6 : r.bottom + 6;
     cc.style.left = `${left + window.scrollX}px`;
     cc.style.top = `${top + window.scrollY}px`;
   };
@@ -1153,12 +1154,18 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
     if (el?.matches('[data-roll]') && (e.target as HTMLElement).matches(':focus-visible')) ccShow(el);
   });
   root.addEventListener('focusout', () => ccHide());
+  // Touch screens have no hover: in Play, a tap on a number you roll rolls it and also shows where it comes from.
+  let touchTap = false;
+  root.addEventListener('pointerdown', (e) => { touchTap = e.pointerType !== 'mouse'; }, { capture: true, passive: true });
   root.addEventListener('click', (e) => {
     const o = (e.target as HTMLElement).closest<HTMLElement>('output[data-o]');
+    const r = touchTap && root.classList.contains('is-play') ? (e.target as HTMLElement).closest<HTMLElement>('[data-roll]') : null;
     if (o && !o.closest('button')) {
       if (ccAt === o) ccHide();
       else ccShow(o);
-    } else if (ccAt && !ccAt.matches('[data-roll]')) ccHide();
+    } else if (r) {
+      if (ccAt !== r) ccShow(r, true);
+    } else if (ccAt && (touchTap || !ccAt.matches('[data-roll]'))) ccHide();
   });
   window.addEventListener('scroll', () => ccAt && ccHide(), { passive: true });
 
