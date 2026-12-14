@@ -186,7 +186,7 @@ export function renderPrint(sh: Sheet, d: Derived, res: Resource[], o: PrintOpts
     return `<li><span>${esc(f.name)}</span>${n > 0 && n <= 20 ? pips(n) : `<b>${esc(f.uses)}</b>`}</li>`;
   });
   const resRows = [
-    ...res.map((r) => `<li><span>${esc(r.label.replace(/ \(([^)]+)\)$/, ''))}<small>${esc(r.label.match(/\(([^)]+)\)$/)?.[1] ?? '')}</small></span>${r.max > 0 ? pips(r.max) : `<b>${esc(r.value)}</b>`}${restTag(r.rest)}</li>`),
+    ...res.map((r) => `<li${r.names ? ' class="is-names"' : ''}><span>${esc(r.label.replace(/ \(([^)]+)\)$/, ''))}<small>${esc(r.names?.length ? r.names.join(', ') : r.label.match(/\(([^)]+)\)$/)?.[1] ?? '')}</small></span>${r.max > 0 ? pips(r.max) : `<b>${esc(r.value)}</b>`}${restTag(r.rest)}</li>`),
     ...featUses,
   ];
   const resources = `<section class="blk rs"><h2>${ic('regen')}Resources <small>tick as you spend · <em class="rest is-sr">SR</em> back on a short rest · <em class="rest is-lr">LR</em> long rest</small></h2>
@@ -225,7 +225,7 @@ export function renderPrint(sh: Sheet, d: Derived, res: Resource[], o: PrintOpts
   const attSlots = [0, 1, 2].map((i) => `<div class="att-s${att[i] ? ' on' : ''}"><i class="pip dia${att[i] ? ' on' : ''}"></i><span>${esc(att[i]?.name ?? '')}</span></div>`).join('');
   const invRows = inv.map((i) => `<tr${i.equipped ? ' class="is-eq"' : ''}><td><i class="cb${i.equipped ? ' on' : ''}"></i></td><td><b>${esc(i.name)}</b>${i.attune ? ' <em class="att">A</em>' : ''}${i.mods.length ? `<small>${esc(modsText(i.mods))}</small>` : i.notes ? `<small>${esc(i.notes)}</small>` : ''}${i.kind === 'armor' && i.ac ? `<small>AC ${esc(i.ac)}</small>` : ''}</td><td class="n">${i.qty}</td><td class="n">${i.weight ? +(i.qty * i.weight).toFixed(2) : ''}</td></tr>`).join('');
   const blanks = '<tr class="is-blank"><td><i class="cb"></i></td><td></td><td></td><td></td></tr>'.repeat(Math.max(6, 16 - inv.length));
-  const coins = (['pp', 'gp', 'ep', 'sp', 'cp'] as const).map((k) => `<div class="coin c-${k}"><small>${k.toUpperCase()}</small><b>${sh.money[k] || ''}</b></div>`).join('');
+  const coins = (['pp', 'gp', 'ep', 'sp', 'cp'] as const).map((k) => `<div class="coin c-${k}"><small>${k.toUpperCase()}</small><b></b></div>`).join('');
   const gear = `<section class="blk gr"><h2>${ic('gear')}Equipment <small>✓ worn or wielded · <em class="att">A</em> needs attunement</small></h2>
 <div class="gr-top"><div class="att-w"><h3>Attuned (3 max)</h3>${attSlots}</div><div class="coins">${coins}</div>
 <div class="carry"><small>Carried</small><b>${d.carry.weight} lb</b><small>of ${d.carry.capacity} lb · push/drag ${d.carry.push}</small></div></div>

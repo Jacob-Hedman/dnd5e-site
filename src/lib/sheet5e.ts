@@ -1128,7 +1128,16 @@ export function roomToPrepare(sh: Sheet, classes: RClass[], cls: string, level: 
 
 // ---------------------------------------------------------------------------- class resources
 
-export interface Resource { key: string; label: string; value: string; max: number; used: number; rest: 'short' | 'long' | '' }
+export interface Resource { key: string; label: string; value: string; max: number; used: number; rest: 'short' | 'long' | ''; names?: string[] }
+
+/** The Metamagic options on the sheet: talents (picker or level-up) and "Metamagic: X" features, once each. */
+export function metamagicPicked(sh: Sheet): string[] {
+  const out: string[] = [];
+  const add = (n: string) => { const v = n.trim(); if (v && !out.some((x) => x.toLowerCase() === v.toLowerCase())) out.push(v); };
+  sh.talents.filter((t) => /^metamagic-/.test(t.slug) || /^metamagic\b/i.test(t.source)).forEach((t) => add(t.name));
+  sh.features.filter((f) => /^metamagic:\s/i.test(f.name)).forEach((f) => add(f.name.replace(/^metamagic:\s*/i, '')));
+  return out;
+}
 
 const RES: Record<string, [label: string, kind: 'uses' | 'die' | 'plus' | 'ft' | 'n', rest?: 'short' | 'long']> = {
   rage_count: ['Rage', 'uses', 'long'], rage_damage_bonus: ['Rage damage', 'plus'], brutal_critical_dice: ['Brutal Critical dice', 'n'],
@@ -1174,7 +1183,8 @@ export function resources(sh: Sheet, classes: RClass[]): Resource[] {
       // 2024 rules: Channel Divinity, Wild Shape and Second Wind give back one use on a short rest; the sheet resets them on a long rest.
       const r2024 = c.slug.endsWith('-2024');
       const rr = rest === 'short' && r2024 && ['channel_divinity_charges', 'wild_shape_uses', 'second_wind_uses'].includes(k) ? 'long' : rest ?? '';
-      out.push({ key, label: `${label} (${c.name})`, value, max, used: Math.min(max, sh.resUsed[key] ?? 0), rest: rr as Resource['rest'] });
+      const names = k === 'metamagic_known' ? metamagicPicked(sh) : undefined;
+      out.push({ key, label: `${label} (${c.name})`, value, max, used: Math.min(max, sh.resUsed[key] ?? 0), rest: rr as Resource['rest'], ...(names ? { names } : {}) });
     }
     if (baseSlug(c) === 'blood-hunter') {
       const L = c.levels;

@@ -827,7 +827,7 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
           : '',
       );
       const res = resources(sh, R.classes);
-      dyn('res', [res.map((r) => [r.key, r.value, r.max]), sh.resUsed], () =>
+      dyn('res', [res.map((r) => [r.key, r.value, r.max, r.names]), sh.resUsed], () =>
         res.length
           ? `<div class="s5-res"><span class="s5-hd-h">Class resources</span>${res
               .map((r) =>
@@ -835,7 +835,7 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
                   ? pips(`resUsed.${r.key}`, r.max, r.label, r.rest ? `${r.rest} rest` : '')
                   : r.max
                   ? `<label class="cs-hf s5-slot">${inp(`resUsed.${r.key}`, 'num', `placeholder="0" aria-label="${esc(r.label)} used"`)}<span>${esc(r.label)}: used of ${r.max}${r.rest ? ` · ${r.rest} rest` : ''}</span></label>`
-                  : `<span class="cs-hf s5-resv"><b>${esc(r.value)}</b><span>${esc(r.label)}</span></span>`,
+                  : `<span class="cs-hf s5-resv"><b>${esc(r.value)}</b><span>${esc(r.label)}</span>${r.names ? `<small class="s5-resn">${r.names.length ? esc(r.names.join(', ')) : 'none picked yet'}</small>` : ''}</span>`,
               )
               .join('')}</div>`
           : '',

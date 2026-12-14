@@ -135,7 +135,8 @@ body.pr-body { margin: 0; background: #d9d9d4; color: var(--ink); font: 8pt/1.3 
 .hp-max b { font: 800 13pt/1 var(--mono); }
 .hp-w.is-temp { border-style: dashed; }
 .hd { display: flex; align-items: center; gap: 1mm; }
-.hd .pips { flex-wrap: nowrap; gap: .7mm; }
+.hd .pips { flex-wrap: wrap; gap: .7mm; min-width: 0; }
+.hd { min-width: 0; }
 .ds .pips { flex-wrap: nowrap; }
 .hd b { font: 700 7pt var(--mono); min-width: 6mm; }
 .hd .pip { width: 2.8mm; height: 2.8mm; }
