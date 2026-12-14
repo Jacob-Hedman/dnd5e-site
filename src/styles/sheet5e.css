@@ -73,6 +73,7 @@
 .s5-grants li .s5-x { margin-left: auto; }
 .s5-res { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: end; margin-top: 12px; }
 .s5-resv b { font: 600 18px var(--font-mono); display: block; }
+.s5-resn { display: block; font-size: 12px; opacity: .85; }
 .s5-lim { margin: 10px 0; }
 .s5-over { color: var(--color-red); font-weight: 700; }
 .s5-full { font-weight: 700; }
