@@ -1,6 +1,6 @@
 // The printable character sheet page (src/pages/characters/print.astro): loads the sheet and the Codex data it
 // needs, draws the pages (src/lib/print5e.ts) and opens the print dialog on request. Read only.
-import { normalize, derive, resources, type RClass } from '../lib/sheet5e';
+import { normalize, derive, resources, fillCutTexts, type RClass } from '../lib/sheet5e';
 import { renderPrint } from '../lib/print5e';
 import { gi } from '../lib/gameicons';
 import { api } from './api';
@@ -33,6 +33,7 @@ export async function initPrint5e() {
       getJson('/data/print-spells.json').catch(() => ({})),
     ]);
     const sh = normalize(row.data);
+    fillCutTexts(sh, rules); // text saved cut short ("…") by an older data file
     const d = derive(sh);
     const res = resources(sh, (rules.classes ?? []) as RClass[]);
     document.title = `${sh.header.name || 'Character'} · printable sheet (${style === 'classic' ? 'Classic' : 'Modern'})`;

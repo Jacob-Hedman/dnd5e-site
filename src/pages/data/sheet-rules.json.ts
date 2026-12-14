@@ -5,7 +5,8 @@ import type { APIRoute } from 'astro';
 import { loadFull } from '../../lib/data';
 import kits from '../../data/kits.json';
 
-const plain = (html: string | null | undefined, cap = 700) => {
+// The whole text: the sheet shows it folded and unfolds it on a click; print shows all of it.
+const plain = (html: string | null | undefined, cap = Infinity) => {
   const t = String(html ?? '')
     .replace(/<\/(p|li|h\d)>|<br\s*\/?>/g, '\n')
     .replace(/<[^>]+>/g, '')
@@ -39,7 +40,7 @@ export const GET: APIRoute = () => {
     equipment: b.equipment ?? null, kit: (kits.backgrounds as any)[b.slug] ?? null,
   }));
   const featList = loadFull('feat').map((f: any) => ({
-    slug: f.slug, name: f.name, rs: f.rs, source: f.source, category: f.category, prerequisite: f.prerequisite, repeatable: !!f.repeatable, t: plain(f.html, 900),
+    slug: f.slug, name: f.name, rs: f.rs, source: f.source, category: f.category, prerequisite: f.prerequisite, repeatable: !!f.repeatable, t: plain(f.html),
     ab: plain(f.html, 99999).match(/Increase (?:your|one)[^.]*\./i)?.[0] ?? '',
   }));
   const spells = loadFull('spell').map((s: any) => ({ slug: s.slug, name: s.name, rs: s.rs, level: s.level, school: s.school, classes: (s.classes ?? []).map((c: any) => c.slug), source: s.source }));
@@ -47,7 +48,7 @@ export const GET: APIRoute = () => {
     .filter((e: any) => ['weapon', 'armor', 'shield', 'gear', 'tool'].includes(e.category))
     .map((e: any) => ({ slug: e.slug, name: e.name, rs: e.rs, category: e.category, subcategory: e.subcategory, weight: e.weight, cost: e.cost, armor_class: e.armor_class, damage: e.damage, properties: e.properties, mastery: e.mastery ?? null }));
   const magic = loadFull('magic_item').map((m: any) => ({ slug: m.slug, name: m.name, rs: m.rs, rarity: m.rarity, attunement: m.attunement, type: m.item_type }));
-  const options = loadFull('class_option').map((o: any) => ({ slug: o.slug, name: o.name, rs: o.rs, type: o.type, cls: o.cls?.name ?? '', prerequisite: o.prerequisite, source: o.source, t: plain(o.html, 900) }));
+  const options = loadFull('class_option').map((o: any) => ({ slug: o.slug, name: o.name, rs: o.rs, type: o.type, cls: o.cls?.name ?? '', prerequisite: o.prerequisite, source: o.source, t: plain(o.html) }));
   return new Response(JSON.stringify({ classes, subclasses, species, backgrounds, feats: featList, spells, equipment, magic, options }), {
     headers: { 'Content-Type': 'application/json' },
   });
