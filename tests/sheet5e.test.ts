@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   normalize, newSheet, derive, mod, profBonus, spellSlots, pactMagic, parseAc, classFromCodex, itemFromCodex, type ClassEntry,
-  planLevel, applyLevel, removeLevel, splitOptions, featAbility, profsFromText, backgroundSkills, prereqProblems, speciesBonuses, spellLimits, resources, restResources, fxFor, fxKeys, magicItemFromCodex, type RClass, type RSub,
+  planLevel, applyLevel, removeLevel, splitOptions, featAbility, profsFromText, backgroundSkills, prereqProblems, speciesBonuses, spellLimits, resources, restResources, fxFor, fxKeys, magicItemFromCodex, optionLimits, metamagicKnown, type RClass, type RSub,
 } from '../src/lib/sheet5e.ts';
 
 const cls = (p: Partial<ClassEntry>): ClassEntry => ({ slug: '', name: 'X', levels: 1, subclass: '', hitDie: 8, caster: 'none', castAbility: '', hp: [], ...p });
@@ -580,4 +580,43 @@ test('feature text saved cut short is filled back in from the Codex', async () =
   assert.equal(fillCutTexts(s, { subclasses: [{ features: [{ l: 3, n: 'Combat Superiority', t: whole }] }] }), 1);
   assert.equal(s.features[0].text, whole);
   assert.match(s.features[1].text, /purpose and is long enough…$/);
+});
+
+test('Metamagic: two at once at 2014 3rd / 2024 2nd level, more at 10 and 17; kept as talents and taken back', () => {
+  assert.deepEqual([2, 3, 9, 10, 16, 17, 20].map((L) => metamagicKnown('2014', L)), [0, 2, 2, 3, 3, 4, 4]);
+  assert.deepEqual([1, 2, 9, 10, 16, 17, 20].map((L) => metamagicKnown('2024', L)), [0, 2, 2, 4, 4, 6, 6]);
+  const mmf = (l: number) => [{ l, n: 'Metamagic', t: 'You gain two of the following Metamagic options' }, { l, n: 'Metamagic: Careful Spell', t: '' }, { l, n: 'Metamagic: Twinned Spell', t: '' }];
+  const mk = (rs: string, lv: number): RClass => ({
+    slug: rs === '2024' ? 'sorcerer-2024' : 'sorcerer', name: 'Sorcerer', rs, hit_die: 6, spellcasting: 'full', casting_ability: 'Charisma', saves: ['Constitution', 'Charisma'], subclass_level: rs === '2024' ? 3 : 1,
+    features: [{ l: 1, n: 'Spellcasting', t: '' }, ...mmf(lv)], levels: Array.from({ length: 20 }, () => ({ c: 4, k: 2, p: null, x: {} })),
+    build: { profs: [], skills: { n: 2, from: ['Arcana'] }, other: [], mc: { req: [['cha', 13]], any: false, profs: [], skills: null } },
+  });
+  const opts = [
+    { slug: 'metamagic-careful-spell', type: 'Metamagic', cls: 'Sorcerer' }, { slug: 'metamagic-twinned-spell', type: 'Metamagic', cls: 'Sorcerer' },
+    { slug: 'metamagic-careful-spell-2024', type: 'Metamagic', cls: 'Sorcerer' }, { slug: 'metamagic-twinned-spell-2024', type: 'Metamagic', cls: 'Sorcerer' },
+  ];
+  for (const [rs, at] of [['2014', 3], ['2024', 2]] as const) {
+    const c = mk(rs, at);
+    const s = sheet({ ruleset: rs });
+    for (let L = 1; L < at; L++) assert.equal(planLevel(s, c, []).metamagic, 0), applyLevel(s, planLevel(s, c, []), {});
+    const p = planLevel(s, c, []);
+    assert.equal(p.metamagic, 2);
+    assert.equal(p.options.length, 0); // no one-of "Metamagic" select any more
+    const sfx = rs === '2024' ? '-2024' : '';
+    applyLevel(s, p, { metamagic: [{ name: 'Careful Spell', slug: `metamagic-careful-spell${sfx}`, t: '' }, { name: 'Twinned Spell', slug: `metamagic-twinned-spell${sfx}`, t: '' }] });
+    assert.deepEqual(s.talents.map((t) => t.source), [`Metamagic · Sorcerer ${at}`, `Metamagic · Sorcerer ${at}`]);
+    assert.deepEqual(optionLimits(s, opts).map((l) => [l.max, l.have]), [[2, 2]]);
+    removeLevel(s, 0);
+    assert.equal(s.talents.length, 0);
+  }
+  // A sorcerer whose Metamagic came as a feature from an older level-up still counts it.
+  const old = sheet({ classes: [cls({ slug: 'sorcerer', name: 'Sorcerer', levels: 8 })], features: [{ name: 'Metamagic: Twinned Spell', source: 'Sorcerer 3', text: '' }] });
+  assert.deepEqual(optionLimits(old, opts).map((l) => [l.max, l.have]), [[2, 1]]);
+  // …and once only when it is also a talent (Brandulf: Quickened Spell both ways).
+  old.talents.push({ name: 'Twinned Spell', slug: 'metamagic-twinned-spell', source: 'Metamagic · Sorcerer', text: '', uses: '' });
+  assert.deepEqual(optionLimits(old, opts).map((l) => [l.max, l.have]), [[2, 1]]);
+  const s10 = sheet({ classes: [cls({ slug: 'sorcerer', name: 'Sorcerer', levels: 9 })] });
+  assert.equal(planLevel(s10, { ...mk('2014', 3), features: [{ l: 10, n: 'Metamagic', t: '' }] }, []).metamagic, 1);
+  const s24 = sheet({ ruleset: '2024', classes: [cls({ slug: 'sorcerer-2024', name: 'Sorcerer', levels: 16 })] });
+  assert.equal(planLevel(s24, mk('2024', 2), []).metamagic, 2);
 });

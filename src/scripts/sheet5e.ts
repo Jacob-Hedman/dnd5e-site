@@ -2484,7 +2484,8 @@ ${total < 20 ? '<button type="button" class="cmp-btn" data-padd>+ Add another cl
     let cls = casters.length ? 'mine' : 'any';
     let mode = start;
     // "Other": class options you pick and keep (invocations, maneuvers, infusions, disciplines, blood curses, mutagens…).
-    const opts: any[] = R.options ?? [];
+    // An option both rule sets have (Metamagic) shows in the sheet's own version only.
+    const opts: any[] = (R.options ?? []).filter((x: any, _i: number, all: any[]) => x.rs === sh.ruleset || !all.some((y) => y.rs === sh.ruleset && y.type === x.type && y.name === x.name));
     const olims = optionLimits(sh, opts);
     const oLine = olims.map((l) => `<b>${esc(l.cls)}</b>: ${Math.max(0, l.max - l.have)} ${esc(l.max - l.have === 1 ? l.label.replace(/s$/, '') : l.label)} left`).join(' · ');
     const lvlOf = (name: string) => sh.classes.filter((c) => c.name.toLowerCase() === name.toLowerCase() || base(c.slug) === name.toLowerCase().replace(/\s+/g, '-')).reduce((t, c) => t + c.levels, 0);
@@ -2500,7 +2501,7 @@ ${total < 20 ? '<button type="button" class="cmp-btn" data-padd>+ Add another cl
     // Level the option's class needs: the prerequisite, else when the feature arrives.
     const FIRST: Record<string, number> = { 'Fighting Style': 1, Metamagic: 3, Rune: 3 };
     const lvlNeed = (x: any) => Math.max(Number(/(\d+)(?:st|nd|rd|th)[ -]level/i.exec(String(x.prerequisite ?? ''))?.[1] ?? 0),
-      x.type === 'Fighting Style' && /paladin|ranger/i.test(x.cls) ? 2 : FIRST[x.type] ?? 0);
+      x.type === 'Fighting Style' && /paladin|ranger/i.test(x.cls) ? 2 : x.type === 'Metamagic' && x.rs === '2024' ? 2 : FIRST[x.type] ?? 0);
     const kindName = (t: string) => String(t ?? '').replace(/[-_]/g, ' ').replace(/^./, (c) => c.toUpperCase());
     const wrap = document.createElement('div');
     wrap.className = 's5-ipick';
@@ -2915,6 +2916,14 @@ ${total < 20 ? '<button type="button" class="cmp-btn" data-padd>+ Add another cl
     const fsAsk = cls.rs === '2024' && p.features.some((f) => /^(fighting style|additional fighting style)$/i.test(f.n));
     if (fsAsk)
       html.push(`<label class="cs-hf s5-dlgf"><select data-fstyle><option value="">Choose…</option>${featOptions(cls.rs, (f) => /fighting/.test(f.category ?? '') && !sh.features.some((x) => x.name === f.name))}</select><span>Fighting Style (a feat; Defense or Great Weapon Fighting suit most)</span></label>`);
+    // Metamagic: the options this level gives (two at once), from the class options of the class's rule set.
+    const mmList = p.metamagic ? (R.options ?? []).filter((x: any) => x.type === 'Metamagic' && x.rs === cls.rs).sort((a: any, b: any) => a.name.localeCompare(b.name)) : [];
+    const mmHave = (x: any) => sh.talents.some((t) => t.slug === x.slug || t.name.toLowerCase() === x.name.toLowerCase()) || sh.features.some((f) => f.name.toLowerCase() === `metamagic: ${x.name.toLowerCase()}`);
+    const mmOpen = mmList.filter((x: any) => !mmHave(x)).length;
+    if (mmList.length)
+      html.push(`<fieldset class="s5-fs"><legend>Metamagic: choose ${p.metamagic}</legend><div class="s5-skillpick">${mmList
+        .map((x: any) => `<label class="cs-check"><input type="checkbox" data-mm value="${esc(x.slug)}"${mmHave(x) ? ' disabled' : ''} /><span>${esc(x.name)}${mmHave(x) ? ' (have)' : ''}</span></label>`)
+        .join('')}</div></fieldset>`);
     for (const o of p.options)
       html.push(`<label class="cs-hf s5-dlgf"><select data-opt=""${esc(o.parent)}"><option value="">Choose…</option>${o.list.map((f) => `<option value="${esc(f.n)}">${esc(f.n.slice(o.parent.length + 2))}</option>`).join('')}</select><span>${esc(o.parent)}</span></label>`);
     const feats = [...p.features.map((f) => f.n), ...(p.pickSubclass ? ['(the subclass’s features)'] : [])];
@@ -2996,6 +3005,13 @@ ${total < 20 ? '<button type="button" class="cmp-btn" data-padd>+ Add another cl
         ch.expertise = ex;
       }
       if (fsAsk && !wrap.querySelector<HTMLSelectElement>('[data-fstyle]')!.value) return 'Choose a Fighting Style.';
+      if (mmList.length) {
+        const mm = [...wrap.querySelectorAll<HTMLInputElement>('[data-mm]:checked')].map((x) => mmList.find((y: any) => y.slug === x.value)).filter(Boolean);
+        const need = Math.min(p.metamagic, mmOpen);
+        if (mm.length > p.metamagic) return `Choose at most ${p.metamagic} Metamagic options.`;
+        if (mm.length < need) return `Choose ${need} Metamagic option${need === 1 ? '' : 's'}.`;
+        ch.metamagic = mm.map((x: any) => ({ name: x.name, slug: x.slug, t: x.t ?? '' }));
+      }
       ch.options = {};
       for (const sEl of wrap.querySelectorAll<HTMLSelectElement>('[data-opt]')) {
         if (!sEl.value) return `Choose your ${sEl.dataset.opt}.`;
