@@ -1529,9 +1529,10 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
       t.closest('[data-fexpand]')!.setAttribute('aria-pressed', String(openLists.has(fx2)));
       return;
     }
-    // Play: a click on a feature's text unfolds it (or folds it again); links and glossary terms work as before.
-    const frt = t.closest<HTMLElement>('.s5-feat .s5-rt');
-    if (frt && root.classList.contains('is-play') && !t.closest('a, button, [data-term], [tabindex]')) {
+    // Play: a click on a feature's name or text unfolds it (or folds it again); links and glossary terms work as before.
+    // (Not `[tabindex]`: the page's <main> has tabindex="-1", which swallowed every click.)
+    const frt = t.closest<HTMLElement>('.s5-feat[data-frow] .s5-rt, .s5-feat[data-frow] > .s5-feat-h.s5-playonly');
+    if (frt && root.classList.contains('is-play') && !t.closest('a, button, input, textarea, select, [data-g], [data-tip], [data-tipb], [data-roll]')) {
       const row = frt.closest<HTMLElement>('[data-frow]')!;
       const k = row.dataset.frow!;
       row.classList.toggle('is-open');
