@@ -62,8 +62,8 @@ body.pr-body { margin: 0; background: #d9d9d4; color: var(--ink); font: 8pt/1.3 
 .pips { display: inline-flex; flex-wrap: wrap; gap: .9mm; }
 .pip { display: inline-block; width: 3.2mm; height: 3.2mm; border: .45mm solid var(--ink); border-radius: 50%; background: #fff; }
 .pip.sq { border-radius: 0; }
-.pip.is-x { border-color: var(--red-ink); position: relative; }
-.pip.is-x::after { content: "×"; position: absolute; inset: 0; display: grid; place-items: center; font: 700 2.8mm/1 var(--mono); color: var(--red-ink); }
+/* Death save fails: empty like the passes (an × read as already ticked); a heavier red ring tells them apart in greyscale too. */
+.pip.is-x { border-color: var(--red-ink); border-width: .7mm; }
 .pip.dia { border-radius: 0; transform: rotate(45deg) scale(.85); }
 .pip.on { background: var(--ink); }
 .pip.is-pact { border-color: #2340ff; }
