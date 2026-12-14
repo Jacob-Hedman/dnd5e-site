@@ -569,3 +569,15 @@ test('Features tab groups by origin and folds repeated levels', async () => {
   s.features.push({ name: 'Mine', source: '', text: '', uses: '', heading: true });
   assert.equal(groupFeatures(s), null);
 });
+
+test('feature text saved cut short is filled back in from the Codex', async () => {
+  const { fillCutTexts } = await import('../src/lib/sheet5e.ts');
+  const whole = 'When you choose this archetype at 3rd level, you learn maneuvers.\nSuperiority Dice. You have four superiority dice. You gain another superiority die at 7th level and one more at 15th level.';
+  const s = sheet({ features: [
+    { name: 'Combat Superiority', source: 'Battle Master 3', text: 'When you choose this archetype at 3rd level, you learn maneuvers. Superiority Dice. You have four superiority dice. You gain another superiority die at 7th level and one…', uses: '' },
+    { name: 'Own thing', source: '', text: 'Something I wrote that ends in an ellipsis on purpose and is long enough…', uses: '' },
+  ] });
+  assert.equal(fillCutTexts(s, { subclasses: [{ features: [{ l: 3, n: 'Combat Superiority', t: whole }] }] }), 1);
+  assert.equal(s.features[0].text, whole);
+  assert.match(s.features[1].text, /purpose and is long enough…$/);
+});

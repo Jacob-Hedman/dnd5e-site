@@ -1610,3 +1610,35 @@ export function groupFeatures(sh: Sheet): FeatureGroup[] | null {
   [species, background, feats, other].forEach(add);
   return groups;
 }
+
+/**
+ * Feature and talent text the sheet saved from an older Codex data file was cut at 700–900 characters and
+ * ends in "…". Puts the whole text back from the Codex (same name, same opening), in place. Returns how many.
+ */
+export function fillCutTexts(
+  sh: Sheet,
+  R: { classes?: any[]; subclasses?: any[]; species?: any[]; feats?: any[]; options?: any[] },
+): number {
+  const full = new Map<string, string[]>();
+  const put = (n: unknown, t: unknown) => {
+    if (typeof n !== 'string' || typeof t !== 'string' || !t) return;
+    const k = n.trim().toLowerCase();
+    full.set(k, [...(full.get(k) ?? []), t]);
+  };
+  for (const c of [...(R.classes ?? []), ...(R.subclasses ?? [])]) for (const f of c.features ?? []) put(f.n, f.t);
+  for (const s of R.species ?? []) for (const t of s.traits ?? []) put(t.n, t.t);
+  for (const f of [...(R.feats ?? []), ...(R.options ?? [])]) put(f.name, f.t);
+  const flat = (s: string) => s.replace(/\s+/g, ' ').trim();
+  let n = 0;
+  for (const f of [...sh.features, ...sh.talents]) {
+    if (f.heading || !/…\s*$/.test(f.text)) continue;
+    const head = flat(f.text.replace(/…\s*$/, ''));
+    if (head.length < 40) continue;
+    const hit = (full.get(f.name.trim().toLowerCase()) ?? []).find((t) => t.length > head.length && flat(t).startsWith(head));
+    if (hit) {
+      f.text = hit;
+      n++;
+    }
+  }
+  return n;
+}

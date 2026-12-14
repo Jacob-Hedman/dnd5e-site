@@ -14,7 +14,7 @@ import {
   ABILITIES, AB_NAME, SKILLS, SKILL_BY_NAME, normalize, derive, signed, itemFromCodex,
   casterOf, optionLimits, planLevel, applyLevel, splitOptions, backgroundSkills, SPECIES_SKIP, removeLevel, featAbility, prereqProblems, speciesBonuses, setGrant, spellLimits, roomToPrepare, lineagesOf, speciesTraits, featChoices, speciesSpeed, speciesSkills, speciesOriginFeat, armorProblems, resources, restResources, granted, fxFor, fxKeys, magicItemFromCodex,
   hpPerLevelOf, costCp, payCp, languagesFromText, knownLanguages, languagesWanted, kitFromText, findItem, categoryItems, masteryMax, fightingStyles, STANDARD_LANGUAGES, RARE_LANGUAGES,
-  type Kit, type KitPick, type Sheet, type Derived, type Feature, type Effect, type EffMod, type Item, type Attack, type Ab, type Grant, type RClass, type RSub, groupFeatures,
+  type Kit, type KitPick, type Sheet, type Derived, type Feature, type Effect, type EffMod, type Item, type Attack, type Ab, type Grant, type RClass, type RSub, groupFeatures, fillCutTexts,
 } from '../lib/sheet5e';
 import { gi } from '../lib/gameicons';
 import { evalText, formulaVars, hasFormula } from '../lib/formula5e';
@@ -1077,6 +1077,8 @@ ${lab('Backstory', area('story.backstory', 6))}${lab('Notes', area('story.notes'
         .then((R) => {
           rulesCache = R;
           recalc();
+          // Text saved cut short ("…") by an older data file: show the whole of it (saved with the next change).
+          if (fillCutTexts(sh, R)) draw();
           if (addQ) addFromEntry(addQ, R);
           if (new URLSearchParams(location.search).get('guide')) {
             const u = new URL(location.href);
