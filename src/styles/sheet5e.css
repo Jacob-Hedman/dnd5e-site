@@ -451,6 +451,8 @@ output.is-typed { text-decoration: underline wavy #b07d00; text-underline-offset
 .s5-savebtn[data-state="error"] { background: #fff; color: var(--color-red-ink); border-color: var(--color-red-ink); box-shadow: 4px 4px 0 var(--color-red-ink); }
 /* Keep the roll toast clear of the button on phones. */
 @media (max-width: 640px) { .cs-wrap .cs-toast { bottom: 80px; } }
+/* Back-to-top sits in the same corner: stack it above the Save button so neither covers the other. */
+body:has(.s5-savebtn:not([hidden])) #to-top { right: max(16px, env(safe-area-inset-right, 0px)); bottom: calc(max(16px, env(safe-area-inset-bottom, 0px)) + 64px); }
 @media print { .s5-savebtn { display: none !important; } }
 /* Base ability scores: typed here in Play and Edit alike, always shown as a box. */
 .s5-abil td.s5-base input { width: 3.2em; text-align: center; font-weight: 700; }
