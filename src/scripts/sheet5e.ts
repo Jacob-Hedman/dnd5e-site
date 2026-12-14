@@ -14,7 +14,7 @@ import {
   ABILITIES, AB_NAME, SKILLS, SKILL_BY_NAME, normalize, derive, signed, itemFromCodex,
   casterOf, optionLimits, planLevel, applyLevel, splitOptions, backgroundSkills, SPECIES_SKIP, removeLevel, featAbility, prereqProblems, speciesBonuses, setGrant, spellLimits, roomToPrepare, lineagesOf, speciesTraits, featChoices, speciesSpeed, speciesSkills, speciesOriginFeat, armorProblems, resources, restResources, granted, fxFor, fxKeys, magicItemFromCodex,
   hpPerLevelOf, costCp, payCp, languagesFromText, knownLanguages, languagesWanted, kitFromText, findItem, categoryItems, masteryMax, fightingStyles, STANDARD_LANGUAGES, RARE_LANGUAGES,
-  type Kit, type KitPick, type Sheet, type Derived, type Feature, type Effect, type EffMod, type Item, type Attack, type Ab, type Grant, type RClass, type RSub,
+  type Kit, type KitPick, type Sheet, type Derived, type Feature, type Effect, type EffMod, type Item, type Attack, type Ab, type Grant, type RClass, type RSub, groupFeatures,
 } from '../lib/sheet5e';
 import { gi } from '../lib/gameicons';
 import { evalText, formulaVars, hasFormula } from '../lib/formula5e';
@@ -475,14 +475,15 @@ ${tal ? listTools('talents', 'Find a talent') + `<div class="s5-feats${openLists
   };
 
   /** One feature or talent: a dense line (name · source · uses) with its rules text under it; headings group rows (as on the 3.5 sheet). */
-  const featRow = (list: 'features' | 'talents', i: number, srcPh: string, what: string) => {
+  const featRow = (list: 'features' | 'talents', i: number, srcPh: string, what: string, shown?: { source?: string; dupe?: boolean }) => {
     const f = sh[list][i] as Feature & { slug?: string };
     if (f.heading)
       return `<div class="s5-feat is-heading" data-frow><div class="s5-feat-h"><b class="s5-fname s5-playonly">${esc(f.name || 'Heading')}</b><span class="s5-edit s5-fname">${inp(`${list}.${i}.name`, 'text', 'placeholder="Heading" aria-label="Heading"')}</span>${tools(list, i)}</div></div>`;
     const name = f.slug ? link('option', f.slug, f.name) : esc(f.name || `Unnamed ${what.toLowerCase()}`);
     const uses = fml(f.uses);
-    return `<div class="s5-feat${openRows.has(`${list}.${i}`) ? ' is-open' : ''}" data-frow="${list}.${i}">
-  <div class="s5-feat-h s5-playonly"><b class="s5-fname">${name}</b>${f.source ? `<small class="s5-fsrc">${esc(f.source)}</small>` : ''}${uses ? `<span class="s5-fuses">${esc(uses)}</span>` : ''}</div>
+    const src = shown?.source ?? f.source;
+    return `<div class="s5-feat${openRows.has(`${list}.${i}`) ? ' is-open' : ''}${shown?.dupe ? ' s5-dupe' : ''}" data-frow="${list}.${i}">
+  <div class="s5-feat-h s5-playonly"><b class="s5-fname">${name}</b>${src ? `<small class="s5-fsrc">${esc(src)}</small>` : ''}${uses ? `<span class="s5-fuses">${esc(uses)}</span>` : ''}</div>
   <div class="s5-feat-e s5-edit">${f.slug ? `<span class="s5-fname">${name}</span>` : inp(`${list}.${i}.name`, 'text', `class="s5-fname" aria-label="${what}" placeholder="${what}"`)}${inp(`${list}.${i}.source`, 'text', `placeholder="${esc(srcPh)}" aria-label="Source"`)}${inp(`${list}.${i}.uses`, 'text', 'placeholder="Uses, e.g. [[pb]]/long rest" aria-label="Uses"')}${tools(list, i)}</div>
   ${rtext(`${list}.${i}.text`)}
 </div>`;
@@ -492,11 +493,17 @@ ${tal ? listTools('talents', 'Find a talent') + `<div class="s5-feats${openLists
     `<div class="s5-ltools"><label class="cs-filter s5-ffind"><input type="search" data-ffind="${list}" placeholder="${esc(ph)}" aria-label="${esc(ph)}" autocomplete="off" /></label><button type="button" class="s5-linkbtn s5-playonly" data-fexpand="${list}" aria-pressed="${openLists.has(list)}">${openLists.has(list) ? 'Collapse all' : 'Expand all'}</button></div>`;
 
   const drawFeatures = () => {
-    const rows = sh.features
-      .map(
-        (f, i) => featRow('features', i, 'Source', 'Feature'),
-      )
-      .join('');
+    // Grouped by where each feature came from (class, subclass, race, background, feats); a sheet with its own headings keeps its order.
+    const groups = groupFeatures(sh);
+    const rows = groups
+      ? groups
+          .map(
+            (g) => `<div class="s5-feat is-heading s5-fgroup${g.sub ? ' is-sub' : ''}"><div class="s5-feat-h"><b class="s5-fname">${esc(g.title)}</b></div></div>${g.rows
+              .map((r) => featRow('features', r.i, 'Source', 'Feature', { source: r.source }) + r.hidden.map((j) => featRow('features', j, 'Source', 'Feature', { dupe: true })).join(''))
+              .join('')}`,
+          )
+          .join('')
+      : sh.features.map((f, i) => featRow('features', i, 'Source', 'Feature')).join('');
     return sec(
       '07',
       'Features & traits',
