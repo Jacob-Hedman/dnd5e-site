@@ -9,6 +9,7 @@ import { sectionByKind, sectionCode, GROUP_COLOR, hrefFor } from '../lib/section
 import { loadFull } from '../lib/data';
 import { highlightHtml } from '../lib/rules';
 import RulesKey from './RulesKey.astro';
+import ClassDetail from './ClassDetail.astro';
 
 interface Props {
   rec: any;
@@ -159,6 +160,9 @@ const tagRows = TAG_LABEL.map(([f, label]) => [label, f, (rec.tags?.[f] ?? []) a
     </div>
   </section>
 
+  {k === 'class' ? (
+    <ClassDetail rec={rec} hl={hl} />
+  ) : (
   <div class="file-body cols">
     <div class="file-main">
       <RulesKey />
@@ -389,6 +393,7 @@ const tagRows = TAG_LABEL.map(([f, label]) => [label, f, (rec.tags?.[f] ?? []) a
       </section>
     </aside>
   </div>
+  )}
 </article>
 
 <style>

@@ -1,0 +1,566 @@
+---
+// The class file, after the 3.5 Codex's class page: numbered sections under a sticky strip, and one
+// level control that drives the sigil's meter, the level table's highlighted row, the features list
+// (greyed out until reached) and the subclass cards.
+import Icon from './Icon.astro';
+import RulesKey from './RulesKey.astro';
+import { hrefFor } from '../lib/sections';
+import { loadFull } from '../lib/data';
+import { sigilRow, plate } from '../lib/sigil';
+
+interface Props {
+  rec: any;
+  /** Rules highlighting and entry links, shared with the page header (each entry linked once per page). */
+  hl: (html: string | null | undefined) => string;
+}
+const { rec, hl } = Astro.props;
+
+const ord = (n: number) => `${n}${['th', 'st', 'nd', 'rd'][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] || 'th'}`;
+const slugText = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+const ABIL: Record<string, string> = { str: 'Strength', dex: 'Dexterity', con: 'Constitution', int: 'Intelligence', wis: 'Wisdom', cha: 'Charisma' };
+const json = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
+
+// ---- Level table -------------------------------------------------------------------------------
+const levels: any[] = rec.levels ?? [];
+const max = levels.length;
+const hasLevels = max > 0;
+const hd = Number(rec.hit_die) || 0;
+
+// Class columns from the source tables. Columns that only repeat the features list (ASI counts,
+// "Mystic Arcanum 6th: 0/1", Magical Secrets flags) or hold a nested table are left out.
+const SKIP = /^(ability_score_bonuses|creating_spell_slots|magical_secrets_max_\d|mystic_arcanum_level_\d)$/;
+const LABEL: Record<string, string> = {
+  rage_count: 'Rages', rage_damage_bonus: 'Rage damage', brutal_critical_dice: 'Brutal critical', weapon_mastery: 'Weapon mastery',
+  bardic_inspiration_die: 'Bardic inspiration', song_of_rest_die: 'Song of rest', channel_divinity_charges: 'Channel divinity',
+  destroy_undead_cr: 'Destroy undead', wild_shape_max_cr: 'Wild shape CR', wild_shape_fly: 'Wild shape fly', wild_shape_swim: 'Wild shape swim',
+  wild_shape_uses: 'Wild shape', action_surges: 'Action surge', extra_attacks: 'Extra attacks', indomitable_uses: 'Indomitable',
+  second_wind_uses: 'Second wind', ki_points: 'Ki points', focus_points: 'Focus points', martial_arts: 'Martial arts', martial_arts_die: 'Martial arts',
+  unarmored_movement: 'Unarmored movement', unarmored_movement_bonus: 'Unarmored movement', aura_range: 'Aura range',
+  favored_enemies: 'Favored enemies', favored_terrain: 'Favored terrain', sneak_attack: 'Sneak attack', sorcery_points: 'Sorcery points',
+  metamagic_known: 'Metamagic', invocations_known: 'Invocations', eldritch_invocations: 'Invocations', arcane_recovery_levels: 'Arcane recovery',
+};
+const colLabel = (c: string) => LABEL[c] ?? (c.includes('_') ? c.replace(/_/g, ' ').replace(/^\w/, (m) => m.toUpperCase()) : c);
+const frac = (n: number) => (n === 0.125 ? '1/8' : n === 0.25 ? '1/4' : n === 0.5 ? '1/2' : String(n));
+const fmt = (key: string, v: any): string => {
+  if (v == null || v === '' || v === 0 || v === false || v === '0' || v === '-') return '—';
+  if (v === true) return 'Yes';
+  if (typeof v === 'object' && 'dice_count' in v) return `${v.dice_count}d${v.dice_value}`;
+  if (typeof v === 'object') return Object.values(v).join('/');
+  if (typeof v === 'number') {
+    if (/_die$/.test(key)) return `d${v}`;
+    if (/_cr$/.test(key)) return `CR ${frac(v)}`;
+    if (/damage_bonus$/.test(key)) return `+${v}`;
+    if (/movement/.test(key)) return `+${v} ft.`;
+    if (/range/.test(key)) return `${v} ft.`;
+    if (key === 'rage_count' && v >= 99) return 'Unlimited';
+  }
+  return String(v);
+};
+const extraCols = hasLevels ? Object.keys(levels[0].extra ?? {}).filter((c) => !SKIP.test(c) && levels.some((l) => fmt(c, l.extra?.[c]) !== '—')) : [];
+const has = (f: string) => levels.some((l) => l[f] != null && l[f] !== 0);
+const slotCols = Math.max(0, ...levels.map((l) => (l.slots ?? []).reduce((m: number, n: number, i: number) => (n > 0 ? i + 1 : m), 0)));
+const hasPact = levels.some((l) => l.pact);
+const cell = (v: any) => (v == null || v === '' || v === 0 ? '—' : String(v));
+
+// What the level control needs, one compact row per level.
+const featsByLevel: Record<number, string[]> = {};
+for (const l of levels) featsByLevel[l.level] = String(l.features ?? '').split(/,\s*(?![^()]*\))/).map((s) => s.trim()).filter(Boolean);
+const levelData = levels.map((l) => ({
+  l: l.level,
+  pb: l.pb,
+  x: extraCols.map((c) => [colLabel(c), fmt(c, l.extra?.[c])]),
+  ca: l.cantrips || 0,
+  kn: l.known || 0,
+  pr: l.prepared || 0,
+  sl: (l.slots ?? []).slice(0, slotCols),
+  pact: l.pact ? `${l.pact.slots} × ${ord(l.pact.level)}` : '',
+}));
+
+// ---- Features: one entry per feature, its later steps and options folded in ----------------------
+// "Extra Attack (2)", "Action Surge (2 uses)", "Mystic Arcanum (7th level)", "Martial Archetype feature"
+// are steps of one feature; "Fighting Style: Archery" and "Eldritch Invocation: Agonizing Blast" are
+// options under their parent feature.
+type Step = { level: number; name: string };
+type Group = { name: string; key: string; levels: number[]; steps: Step[]; html: string; more: { level: number; name: string; html: string }[]; options: any[]; optional: boolean; ids: string[] };
+const baseOf = (n: string) => n.replace(/\s*\((?:\d+(?:st|nd|rd|th)?(?: level)?|\d+ uses?)\)$/i, '').replace(/\s+feature$/i, '').trim();
+const groups: Group[] = [];
+const byKey = new Map<string, Group>();
+const raw: any[] = rec.features ?? [];
+const optRe = /^(.+?): (.+)$/;
+const parentFor = (prefix: string) => byKey.get(prefix.toLowerCase()) ?? byKey.get(`${prefix.toLowerCase()}s`);
+for (const f of raw) {
+  const m = optRe.exec(f.name);
+  if (m && parentFor(m[1])) continue; // options, second pass
+  const name = baseOf(f.name);
+  const key = name.toLowerCase();
+  // "Path feature" repeats Primal Path's text: a step of that feature, not a feature of its own.
+  let g = byKey.get(key) ?? (/\sfeature$/i.test(f.name) && f.html ? groups.find((x) => x.html === f.html) : undefined);
+  if (!g) {
+    g = { name, key, levels: [], steps: [], html: f.html ?? '', more: [], options: [], optional: f.level == null, ids: [] };
+    byKey.set(key, g);
+    groups.push(g);
+  } else if (f.html && f.html !== g.html && !g.more.some((x) => x.html === f.html)) {
+    g.more.push({ level: f.level, name: f.name, html: f.html });
+  }
+  if (f.level != null && !g.levels.includes(f.level)) g.levels.push(f.level);
+  if (f.level != null) g.steps.push({ level: f.level, name: f.name });
+  g.ids.push(slugText(f.name));
+}
+for (const f of raw) {
+  const m = optRe.exec(f.name);
+  const p = m && parentFor(m[1]);
+  if (p) p.options.push({ name: m![2], full: f.name, level: f.level, html: f.html });
+}
+for (const g of groups) g.options.sort((a, b) => (a.level ?? 0) - (b.level ?? 0) || a.name.localeCompare(b.name));
+groups.sort((a, b) => Number(a.optional) - Number(b.optional) || Math.min(...a.levels, 99) - Math.min(...b.levels, 99));
+const featIds = new Set(groups.map((g) => slugText(g.name)));
+const optionCount = groups.reduce((n, g) => n + g.options.length, 0);
+
+// ---- Subclasses, spells -------------------------------------------------------------------------
+const subFull = new Map(loadFull('subclass').map((s: any) => [s.slug, s]));
+const subs = (rec.subclasses ?? []).map((s: any) => {
+  const full: any = subFull.get(s.slug);
+  const feats = (full?.features ?? []).map((x: any) => (typeof x === 'string' ? { level: Number(x.split(':')[0]), name: x.slice(x.indexOf(':') + 1) } : x));
+  return { ...s, full, feats };
+});
+const subLevels = [...new Set(subs.flatMap((s: any) => s.feats.map((f: any) => f.level)))].filter(Boolean).sort((a: any, b: any) => a - b) as number[];
+
+const casts = rec.spellcasting && rec.spellcasting !== 'none';
+const spells = casts ? loadFull('spell').filter((s: any) => s.rs === rec.rs && (s.classes ?? []).some((c: any) => c.slug === rec.slug)) : [];
+const spellGroups = [...new Set(spells.map((s: any) => Number(s.level)))]
+  .sort((a, b) => a - b)
+  .map((lv) => ({ lv, items: spells.filter((s: any) => Number(s.level) === lv).sort((a: any, b: any) => a.name.localeCompare(b.name)) }));
+const spellBrowse = `/spells?class=${encodeURIComponent(rec.name)}&rules=${encodeURIComponent(`${rec.rs} rules`)}`;
+
+// The SRD casters' intro is their Spellcasting rules (cantrips, slots, ability); other classes' is lore.
+const introIsCasting = casts && /^<(h\d|p)[^>]*>\s*(<strong>)?\s*(Cantrips|Spell Slots|Spellcasting|Prepar)/i.test(String(rec.html ?? '').trim());
+
+// ---- Proficiencies & multiclassing ---------------------------------------------------------------
+const b = rec.build ?? {};
+const mc = b.mc;
+const mcReq = mc?.req?.length ? mc.req.map(([a, n]: [string, number]) => `${ABIL[a] ?? a} ${n}`).join(mc.any ? ' or ' : ' and ') : '';
+const skillText = (s: any) => (s ? `Choose ${s.n} from ${s.from.length >= 18 ? 'any skill' : s.from.join(', ')}` : '');
+
+let k = 0;
+const num = () => `§${++k}`;
+const secs = [
+  hasLevels && ['at-level', 'Level'],
+  hasLevels && ['levels', 'Table'],
+  groups.length > 0 && ['features', 'Features', groups.length],
+  rec.html && [introIsCasting ? 'spellcasting' : 'overview', introIsCasting ? 'Casting' : 'Overview'],
+  spells.length > 0 && ['spells', 'Spells', spells.length],
+  subs.length > 0 && ['subclasses', 'Subclasses', subs.length],
+  ['details', 'Proficiencies'],
+  mc && ['multiclass', 'Multiclass'],
+].filter(Boolean) as [string, string, number?][];
+---
+
+<div class="cls-file" data-class-file data-max={max}>
+  {
+    secs.length > 1 && (
+      <nav class="strip" aria-label="On this page">
+        {secs.map(([id, label, n]) => (
+          <a href={`#${id}`} data-toc={id}>
+            {label}
+            {n ? <span>{n}</span> : null}
+          </a>
+        ))}
+        {hasLevels && (
+          <div class="lvlmini">
+            <span>Level</span>
+            <button type="button" data-lvl-step="-1" aria-label="Previous level">−</button>
+            <b data-levelnum>1</b>
+            <button type="button" data-lvl-step="1" aria-label="Next level">+</button>
+          </div>
+        )}
+      </nav>
+    )
+  }
+
+  {
+    hasLevels && (
+      <section class="sect" id="at-level">
+        <h2 class="sect-h"><span class="sn">{num()}</span>At level <span data-levelnum>1</span><small>drag, click a cell, or press [ and ]</small></h2>
+        <div class="atlvl">
+          <div class="dial"><span class="lbl">Level</span><span class="big" data-levelnum>1</span><span class="of">of {max}</span></div>
+          <div>
+            <input class="lvlrange" data-level-range type="range" min="1" max={max} value="1" aria-label="Class level" />
+            <div class="cells" style={`--n:${Math.min(max, 20)}`}>
+              {levelData.map((d) => (
+                <button type="button" data-lvl={d.l} aria-pressed="false" aria-label={`Level ${d.l}`}>{d.l}</button>
+              ))}
+            </div>
+            <div data-levelsum></div>
+          </div>
+        </div>
+        <script type="application/json" data-level-json set:html={json({ rows: levelData, feats: featsByLevel, hd, subLevels, subName: subs.length ? 'Subclass' : '' })} />
+      </section>
+    )
+  }
+
+  {
+    hasLevels && (
+      <section class="sect" id="levels">
+        <h2 class="sect-h"><span class="sn">{num()}</span>The {rec.name}<small>{max} levels · current level highlighted</small></h2>
+        <div class="prog-wrap">
+          <table class="prog">
+            <thead>
+              <tr>
+                <th scope="col">Lvl</th>
+                <th scope="col">Prof.</th>
+                <th scope="col" class="sp">Features</th>
+                {extraCols.map((c) => <th scope="col">{colLabel(c)}</th>)}
+                {has('cantrips') && <th scope="col">Cantrips</th>}
+                {has('known') && <th scope="col">Known</th>}
+                {has('prepared') && <th scope="col">Prepared</th>}
+                {hasPact && <th scope="col">Slots</th>}
+                {hasPact && <th scope="col">Slot lvl</th>}
+                {Array.from({ length: slotCols }, (_, i) => <th scope="col">{ord(i + 1)}</th>)}
+              </tr>
+            </thead>
+            <tbody>
+              {levels.map((l) => (
+                <tr data-row={l.level}>
+                  <th scope="row">{l.level}</th>
+                  <td>+{l.pb}</td>
+                  <td class="sp">{l.features || '—'}</td>
+                  {extraCols.map((c) => <td>{fmt(c, l.extra?.[c])}</td>)}
+                  {has('cantrips') && <td>{cell(l.cantrips)}</td>}
+                  {has('known') && <td>{cell(l.known)}</td>}
+                  {has('prepared') && <td>{cell(l.prepared)}</td>}
+                  {hasPact && <td>{cell(l.pact?.slots)}</td>}
+                  {hasPact && <td>{l.pact ? ord(l.pact.level) : '—'}</td>}
+                  {Array.from({ length: slotCols }, (_, i) => <td>{cell(l.slots?.[i])}</td>)}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {casts && (
+          <p class="cls-lists">
+            <a class="btn red" href={spells.length ? '#spells' : spellBrowse}>{rec.name} spell list <span aria-hidden="true">→</span></a>
+          </p>
+        )}
+      </section>
+    )
+  }
+
+  {
+    groups.length > 0 && (
+      <section class="sect" id="features">
+        <h2 class="sect-h"><span class="sn">{num()}</span>Class features<small>{hasLevels ? 'greyed out until reached' : `${groups.length} features`}{optionCount ? ` · ${optionCount} options` : ''}</small></h2>
+        <RulesKey />
+        <ul class="feats">
+          {groups.map((g) => (
+            <li class="feat" id={`f-${slugText(g.name)}`} data-first={g.optional ? 0 : Math.min(...g.levels)}>
+              <div class="fl">{g.optional ? <span class="opt" title="Optional class feature">Opt</span> : g.levels.map((l) => <span data-fl={l}>{l}</span>)}</div>
+              <div class="fx">
+                {[...new Set(g.ids)].filter((id) => id !== slugText(g.name) && !featIds.has(id)).map((id) => <span class="feat-anchor" id={`f-${id}`} />)}
+                <h4>{g.name}{g.optional && <span class="tag yel opt-tag">Optional</span>}</h4>
+                {g.steps.length > 1 && g.steps.some((s) => s.name.replace(/\s+feature$/i, '') !== g.name) && (
+                  <p class="feat-steps">{g.steps.map((st) => <span data-fl={st.level}><b>{ord(st.level)}</b> {st.name.replace(/\s+feature$/i, '')}</span>)}</p>
+                )}
+                {g.html && <div class="prose-dnd" set:html={hl(g.html)} />}
+                {g.more.map((m) => (
+                  <Fragment>
+                    <h5 class="feat-more-h" data-fl={m.level}>{ord(m.level)} level: {m.name}</h5>
+                    <div class="prose-dnd" set:html={hl(m.html)} />
+                  </Fragment>
+                ))}
+                {g.options.length > 0 && (
+                  <details class="feat-opts" open={g.options.length <= 8}>
+                    <summary>{g.options.length} options</summary>
+                    <ul>
+                      {g.options.map((o) => (
+                        <li id={`f-${slugText(o.full)}`} data-first={o.level ?? 0} class="opt-item">
+                          <h5>{o.name}{o.level && o.level > Math.min(...g.levels, 99) && <span class="opt-lv" data-fl={o.level}>{ord(o.level)} level</span>}</h5>
+                          <div class="prose-dnd" set:html={hl(o.html)} />
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
+              </div>
+            </li>
+          ))}
+        </ul>
+      </section>
+    )
+  }
+
+  {
+    rec.html && (
+      <section class="sect" id={introIsCasting ? 'spellcasting' : 'overview'}>
+        <h2 class="sect-h"><span class="sn">{num()}</span>{introIsCasting ? 'Spellcasting' : 'Overview'}{casts && rec.casting_ability && <small>{rec.casting_ability} · {rec.spellcasting}</small>}</h2>
+        <div class="prose-dnd cls-prose" set:html={hl(rec.html)} />
+      </section>
+    )
+  }
+
+  {
+    spells.length > 0 && (
+      <section class="sect" id="spells">
+        <h2 class="sect-h"><span class="sn">{num()}</span>Spell list<small>{spells.length} spells · <a href={spellBrowse}>browse with filters →</a></small></h2>
+        <label class="qfield" style="height:44px;max-width:360px;margin-bottom:14px;border-width:2px">
+          <Icon name="search" />
+          <input type="search" data-spell-filter placeholder="Filter this list" aria-label="Filter the spell list" style="font-size:15px" />
+        </label>
+        <div class="spell-grid">
+          {spellGroups.map((g) => (
+            <div class="slv" data-slv={g.lv}>
+              <header><h4>{g.lv === 0 ? 'Cantrips' : `${ord(g.lv)} level`}</h4><span>{g.items.length}</span></header>
+              <ul>
+                {g.items.map((s: any) => (
+                  <li data-name={String(s.name).toLowerCase()}><a href={hrefFor('spell', s.slug)}>{s.name}</a>{s.concentration && <small class="sp-tag" title="Concentration">C</small>}{s.ritual && <small class="sp-tag" title="Ritual">R</small>}</li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+      </section>
+    )
+  }
+
+  {
+    subs.length > 0 && (
+      <section class="sect" id="subclasses">
+        <h2 class="sect-h"><span class="sn">{num()}</span>Subclasses<small>chosen at level {rec.subclass_level ?? '?'}{subLevels.length ? ` · features at ${subLevels.join(', ')}` : ''}</small></h2>
+        <div class="rel sub-rel">
+          {subs.map((s: any) => (
+            <a href={hrefFor('subclass', s.slug)}>
+              {s.full ? <Fragment set:html={plate(sigilRow(s.full))} /> : <span />}
+              <span>
+                <b>{s.name}</b>
+                <small>{s.source}</small>
+                {s.feats.length > 0 && (
+                  <small class="sub-feats">
+                    {s.feats.map((f: any) => <span data-fl={f.level}><i>{f.level}</i> {f.name}</span>)}
+                  </small>
+                )}
+              </span>
+            </a>
+          ))}
+        </div>
+      </section>
+    )
+  }
+
+  <section class="sect" id="details">
+    <h2 class="sect-h"><span class="sn">{num()}</span>Hit points &amp; proficiencies</h2>
+    <dl class="kv">
+      {hd > 0 && (
+        <Fragment>
+          <dt>Hit points</dt>
+          <dd>d{hd} per {rec.name.toLowerCase()} level. 1st level: {hd} + Constitution modifier. Later levels: 1d{hd} (or {hd / 2 + 1}) + Constitution modifier.</dd>
+        </Fragment>
+      )}
+      {rec.primary && (<Fragment><dt>Primary ability</dt><dd>{rec.primary}</dd></Fragment>)}
+      {rec.saves?.length > 0 && (<Fragment><dt>Saving throws</dt><dd>{rec.saves.join(', ')}</dd></Fragment>)}
+      {b.profs?.length > 0 && (<Fragment><dt>Armor &amp; weapons</dt><dd>{b.profs.join(', ')}</dd></Fragment>)}
+      {b.other?.length > 0 && (<Fragment><dt>Tools &amp; other</dt><dd>{b.other.join(', ')}</dd></Fragment>)}
+      {b.skills && (<Fragment><dt>Skills</dt><dd>{skillText(b.skills)}</dd></Fragment>)}
+      {casts && (<Fragment><dt>Spellcasting</dt><dd>{rec.spellcasting}{rec.casting_ability ? ` · ${rec.casting_ability}` : ''}{spells.length ? ` · ${spells.length} spells on the list` : ''}</dd></Fragment>)}
+      <dt>Source</dt>
+      <dd>{[...new Set([rec.source, `${rec.rs} rules`, rec.origin === 'wikidot' ? 'dnd5e.wikidot.com' : rec.origin === 'srd-5.2.1' ? 'SRD 5.2.1' : 'SRD 5.1'])].join(' · ')}</dd>
+    </dl>
+  </section>
+
+  {
+    mc && (
+      <section class="sect" id="multiclass">
+        <h2 class="sect-h"><span class="sn">{num()}</span>Multiclassing<small>taking {rec.name.toLowerCase()} as a second class</small></h2>
+        <dl class="kv">
+          {mcReq && (<Fragment><dt>Requirement</dt><dd>{mcReq} (needed both to enter this class and to leave it for another)</dd></Fragment>)}
+          <dt>Proficiencies gained</dt>
+          <dd>{mc.profs?.length ? mc.profs.join(', ') : 'None'}</dd>
+          {mc.skills && (<Fragment><dt>Skills gained</dt><dd>{skillText(mc.skills)}</dd></Fragment>)}
+          {hd > 0 && (<Fragment><dt>Hit points</dt><dd>1d{hd} (or {hd / 2 + 1}) + Constitution modifier per level; the 1st-level maximum applies only to your first class.</dd></Fragment>)}
+          {casts && (<Fragment><dt>Spell slots</dt><dd>{rec.spellcasting === 'pact' || hasPact ? 'Pact Magic slots stay separate; spells known come from this class alone.' : 'Combine with other casting classes on the Multiclass Spellcaster table; spells known or prepared are per class.'}</dd></Fragment>)}
+        </dl>
+      </section>
+    )
+  }
+</div>
+
+<style>
+  .cls-prose { max-width: 78ch; }
+  .cls-file :global(.tbl) { overflow-x: auto; }
+  .cls-file :global(.tbl table) { border-collapse: collapse; margin: 12px 0; font-size: 14px; }
+  .cls-file :global(.tbl th), .cls-file :global(.tbl td) { border: 1px solid #000; padding: 5px 8px; text-align: left; vertical-align: top; }
+  .cls-file :global(.tbl th) { background: #000; color: #fff; font: 600 11px var(--font-mono); text-transform: uppercase; letter-spacing: .04em; }
+  .prog tbody tr { cursor: pointer; }
+  .opt { font-size: 9.5px !important; }
+  .opt-tag { margin-left: 8px; font-size: 10px; vertical-align: middle; }
+  .feat-opts { margin: 12px 0 0; border: 2px solid #000; }
+  .feat-opts > summary { cursor: pointer; padding: 6px 10px; font: 700 12px var(--font-mono); text-transform: uppercase; letter-spacing: .05em; background: #000; color: #fff; }
+  .feat-opts > ul { list-style: none; margin: 0; padding: 0 12px; columns: 2 340px; column-gap: 28px; }
+  .opt-item { break-inside: avoid; padding: 10px 0; border-bottom: 1px solid #000; scroll-margin-top: 90px; }
+  .opt-item:target { background: var(--color-sodium); }
+  .opt-item h5 { margin: 0 0 4px; font: 800 14px var(--font-sans); text-transform: uppercase; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+  .opt-item .prose-dnd :global(p) { margin: 0 0 .5em; }
+  .opt-item.is-later { color: var(--color-faint); }
+  .opt-lv { font: 600 10.5px var(--font-mono); color: var(--color-faint); }
+  .opt-lv.on { color: var(--color-red); }
+  .sp-tag { margin-left: 4px; font: 700 9.5px var(--font-mono); border: 1px solid currentColor; padding: 0 3px; vertical-align: 1px; }
+  .sect-h small a { text-decoration: underline; }
+  .sub-rel a { align-items: start; }
+  .sub-feats { display: flex; flex-wrap: wrap; gap: 2px 10px; margin-top: 6px; font: 500 11.5px/1.45 var(--font-mono); color: var(--color-faint); }
+  .sub-feats span.on { color: inherit; }
+  .sub-rel a:hover .sub-feats { color: #bbb; }
+  .sub-rel a:hover .sub-feats span.on { color: #fff; }
+  .sub-feats i { font-style: normal; font-weight: 700; }
+</style>
+
+<script>
+  import { meter } from '../scripts/sigil';
+
+  const ordinal = (n: number) => `${n}${['th', 'st', 'nd', 'rd'][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] || 'th'}`;
+  const esc = (s: string) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+
+  function init() {
+    const root = document.querySelector<HTMLElement>('[data-class-file]');
+    const json = root?.querySelector('[data-level-json]');
+    if (!root || !json || root.dataset.init) return;
+    root.dataset.init = '1';
+    const data = JSON.parse(json.textContent || '{}') as {
+      rows: { l: number; pb: number; x: [string, string][]; ca: number; kn: number; pr: number; sl: number[]; pact: string }[];
+      feats: Record<string, string[]>;
+      hd: number;
+      subLevels: number[];
+      subName: string;
+    };
+    const max = data.rows.length;
+    const range = root.querySelector<HTMLInputElement>('[data-level-range]')!;
+    const sum = root.querySelector<HTMLElement>('[data-levelsum]')!;
+    const plateSvg = document.querySelector('#plate svg');
+    const still = matchMedia('(prefers-reduced-motion: reduce)');
+    // ?level=7 or #level-7 opens the page at that level.
+    const fromUrl = Number(new URLSearchParams(location.search).get('level')) || Number(/^#level-(\d+)$/.exec(location.hash)?.[1]) || 1;
+    let L = 1;
+    let ready = false;
+    const replay = (el: Element, cls: string, delay: number) => {
+      el.classList.remove(cls);
+      (el as HTMLElement).style.setProperty('--d', `${Math.round(delay)}ms`);
+      void (el as HTMLElement).offsetWidth;
+      el.classList.add(cls);
+    };
+    const sweep = (from: number, to: number) => {
+      const dir = Math.sign(to - from);
+      const path = Array.from({ length: Math.abs(to - from) }, (_, i) => from + dir * (i + 1));
+      const step = Math.min(34, 420 / path.length);
+      path.forEach((lv, i) => root.querySelectorAll(`tr[data-row="${lv}"]`).forEach((tr) => (tr.classList.remove('pass', 'land'), replay(tr, lv === to ? 'land' : 'pass', i * step))));
+      return path.length * step;
+    };
+    const hpAvg = (lv: number) => data.hd + (lv - 1) * (data.hd / 2 + 1);
+    const set = (next: number) => {
+      const prev = L;
+      L = Math.max(1, Math.min(max, next));
+      const moving = ready && !still.matches && L !== prev;
+      const wasLater = new Set([...root.querySelectorAll<HTMLElement>('.feat.is-later')]);
+      const d = data.rows[L - 1];
+      range.value = String(L);
+      range.style.setProperty('--p', `${((L - 1) / Math.max(1, max - 1)) * 100}%`);
+      document.querySelectorAll('[data-levelnum]').forEach((n) => (n.textContent = String(L)));
+      root.querySelectorAll<HTMLElement>('[data-lvl]').forEach((b) => {
+        const l = Number(b.dataset.lvl);
+        b.setAttribute('aria-pressed', String(l === L));
+        b.classList.toggle('lit', l < L);
+      });
+      root.querySelectorAll<HTMLElement>('tr[data-row]').forEach((tr) => (Number(tr.dataset.row) === L ? tr.setAttribute('aria-current', 'true') : tr.removeAttribute('aria-current')));
+      root.querySelectorAll<HTMLElement>('.feat, .opt-item').forEach((f) => f.classList.toggle('is-later', Number(f.dataset.first) > L));
+      if (moving) {
+        const lag = sweep(prev, L);
+        [...wasLater].filter((f) => !f.classList.contains('is-later')).forEach((f, i) => replay(f, 'feat-stamp', Math.min(lag, 120 + i * 60)));
+      }
+      root.querySelectorAll<HTMLElement>('[data-fl]').forEach((s) => s.classList.toggle('on', Number(s.dataset.fl) <= L));
+      meter(plateSvg, L);
+
+      const gained = data.feats[L] ?? [];
+      const had = Object.entries(data.feats).filter(([l]) => Number(l) < L).flatMap(([, f]) => f);
+      const nextL = Object.keys(data.feats).map(Number).filter((l) => l > L && (data.feats[l] ?? []).length).sort((a, b) => a - b)[0];
+      const cols = d.x.filter((x) => x[1] !== '—');
+      const spellBits = [d.ca && `${d.ca} cantrips`, d.kn && `${d.kn} known`, d.pr && `${d.pr} prepared`].filter(Boolean).join(' · ');
+      const slots = d.pact
+        ? `<div><span class="lbl">Pact slots</span><span class="v">${esc(d.pact)}</span></div>`
+        : d.sl.some((n) => n > 0)
+          ? `<div><span class="lbl">Spell slots</span><div class="slots">${d.sl.map((n, i) => `<span class="${n ? 'on' : 'z'}"><small>${i + 1}</small>${n || '·'}</span>`).join('')}</div></div>`
+          : '';
+      sum.innerHTML = `<div class="lvlsum">
+          <div><span class="lbl">Proficiency</span><span class="v">+${d.pb}</span></div>
+          ${data.hd ? `<div><span class="lbl">Hit points</span><span class="v">${hpAvg(L)}</span><span class="v sm">avg, + ${L}× Con</span></div>` : ''}
+          ${cols.map((x) => `<div><span class="lbl">${esc(x[0])}</span><span class="v">${esc(x[1])}</span></div>`).join('')}
+          ${spellBits ? `<div><span class="lbl">Spells</span><span class="v sm">${esc(spellBits)}</span></div>` : ''}
+          ${slots}
+        </div>
+        <div class="lvlfeat"><div><span class="lbl">Gained at ${ordinal(L)}</span><ul>${gained.map((n) => `<li class="new">${esc(n)}</li>`).join('') || '<li class="none">Nothing new</li>'}</ul></div><div><span class="lbl">Has already</span><ul>${[...new Set(had)].slice(-6).map((n) => `<li>${esc(n)}</li>`).join('') || '<li class="none">Nothing yet</li>'}</ul></div><div><span class="lbl">Next</span><ul>${nextL ? `<li>${ordinal(nextL)}: ${esc((data.feats[nextL] ?? []).join(', '))}</li>` : '<li class="none">Nothing further</li>'}</ul></div></div>`;
+      if (moving) replay(sum, 'moved', 0);
+    };
+    range.addEventListener('input', () => set(Number(range.value)));
+    root.addEventListener('click', (e) => {
+      const t = e.target as Element;
+      const cell = t.closest<HTMLElement>('[data-lvl]');
+      if (cell) set(Number(cell.dataset.lvl));
+      const step = t.closest<HTMLElement>('[data-lvl-step]');
+      if (step) set(L + Number(step.dataset.lvlStep));
+      // Clicking a row of the level table picks that level.
+      const tr = t.closest<HTMLElement>('tr[data-row]');
+      if (tr && !t.closest('a')) set(Number(tr.dataset.row));
+    });
+    const onKey = (e: KeyboardEvent) => {
+      if (!root.isConnected) return document.removeEventListener('keydown', onKey);
+      const tag = (e.target as HTMLElement).tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.key === '[') set(L - 1);
+      if (e.key === ']') set(L + 1);
+    };
+    document.addEventListener('keydown', onKey);
+    set(fromUrl);
+    ready = true;
+  }
+
+  function initSpellFilter() {
+    const input = document.querySelector<HTMLInputElement>('[data-spell-filter]');
+    if (!input || input.dataset.init) return;
+    input.dataset.init = '1';
+    input.addEventListener('input', () => {
+      const q = input.value.trim().toLowerCase();
+      document.querySelectorAll<HTMLElement>('.slv li[data-name]').forEach((li) => (li.hidden = !!q && !li.dataset.name!.includes(q)));
+      document.querySelectorAll<HTMLElement>('.slv[data-slv]').forEach((g) => (g.hidden = !!q && !g.querySelector('li[data-name]:not([hidden])')));
+    });
+  }
+
+  // A link to an option (#f-fighting-style-archery) opens its folded list first.
+  function openTarget() {
+    const id = decodeURIComponent(location.hash.slice(1));
+    const el = id && document.getElementById(id);
+    const det = el && el.closest('details');
+    if (det && !det.open) {
+      det.open = true;
+      el!.scrollIntoView();
+    }
+  }
+
+  function tocSpy() {
+    const links = [...document.querySelectorAll<HTMLAnchorElement>('.strip a[data-toc]')];
+    if (!links.length) return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const en of entries) if (en.isIntersecting) links.forEach((a) => (a.dataset.toc === en.target.id ? a.setAttribute('aria-current', 'true') : a.removeAttribute('aria-current')));
+      },
+      { rootMargin: '-45% 0px -50% 0px' },
+    );
+    links.forEach((a) => {
+      const s = document.getElementById(a.dataset.toc!);
+      if (s) io.observe(s);
+    });
+    document.addEventListener('astro:before-swap', () => io.disconnect(), { once: true });
+  }
+
+  document.addEventListener('astro:page-load', () => {
+    init();
+    initSpellFilter();
+    openTarget();
+    tocSpy();
+  });
+  window.addEventListener('hashchange', openTarget);
+</script>
